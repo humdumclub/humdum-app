@@ -13,7 +13,9 @@ Cloudflare Workers + Better Auth (Google and email magic link) on D1 + one Durab
 - Couple room: live chat over WebSockets, stored in the couple's own Durable Object, with retry-safe sending, reconnect and resync, history paging and presence. Unlinking closes sockets and removes access at once.
 - Analytics: the room counts messages, stickers and activities per day (no content) and rolls them up hourly into `couple_daily_stats` in D1.
 
-Not in this slice yet: media uploads, moving the prototype screens onto real sync, push, Open When, the garden and games.
+- Shared canvas, calendar, Date and Travel Plans, and the shared activities (letters, question rounds, jar, compliments, balcony, maze, puzzles).
+
+Not built yet: push, quiet hours, delete my data, taking your own items after an unlink, reporting, backups, usage alerts. Desire Deck and Boundary Builder show as "Soon".
 
 ## One-time Cloudflare setup (AJ)
 
@@ -73,7 +75,17 @@ people are paired it sends them to `/app` (`public/app.html`).
 - `public/app/packs.js`: sticker packs, themes and their prices (payments are off)
 - `public/app/usapps.js`, `public/nightschool`, `public/adjust`: activities that work today
 
-Activities marked `soon` in `app.js` are waiting for their shared state on the server.
+- `public/app/calendar.js`: the Calendar tab and Micro-dates
+- `public/app/plans.js`, `openwhen.js`, `qcards.js`, `jar.js`, `pot.js`, `garden.js`, `arcade.js` (maze and puzzles)
+
+## Shared records
+
+Everything shared besides the chat and the canvas is a record in the couple's room.
+
+- `src/shared.ts`: what each activity may store, who may do what, and `view()`, which decides what each person is sent. A sealed letter, an answer still to be guessed or an unopened note never leaves the room early
+- `src/rules.ts`: balcony growth and the maze, used by the room and the phone alike. After changing it, run `npm run build:rules` and commit `public/app/rules.js`
+- On the phone: `HumRoom.data` in `room.js`. `put`, `del` and `undo` show at once and are resent after a gap; `ask` waits for the room's answer
+- `test/shared.mjs`: the rules, the secrets and the clock, run on SQLite with a pretend "now"
 
 ## Canvas and media
 
@@ -82,4 +94,4 @@ Activities marked `soon` in `app.js` are waiting for their shared state on the s
 - `public/app/scrap.js`: the canvas, sticker tray, text stickers and story maker
 - `client/video.ts`: shrinks video on the phone. After changing it, run `npm run build:video` and commit `public/app/video.js`
 
-The room's alarm erases what is due, so no scheduled job is needed. After an unlink the canvas is unreachable and erased 30 days later.
+The room's alarm erases what is due, so no scheduled job is needed. After an unlink the canvas and the shared records are unreachable and erased 30 days later.

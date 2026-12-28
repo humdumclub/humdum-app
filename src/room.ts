@@ -7,6 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Canvas } from "./canvas";
 import type { Env } from "./env";
 import { istDay } from "./lib/util";
+import { Shared } from "./shared";
 
 type Attachment = { userId: string };
 
@@ -37,6 +38,7 @@ const ROLLUP_EVERY_MS = 60 * 60 * 1000; // flush daily counts to D1 hourly
 export class CoupleRoom extends DurableObject<Env> {
   private sql: SqlStorage;
   private canvas!: Canvas;
+  private shared!: Shared;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -44,6 +46,8 @@ export class CoupleRoom extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.migrate();
       this.canvas = new Canvas(this.sql);
+      this.shared = new Shared(this.sql);
+      this.shared.setMembers(JSON.parse(this.meta("members") ?? "[]"));
     });
     // Answer keep-alive pings without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
@@ -116,6 +120,32 @@ export class CoupleRoom extends DurableObject<Env> {
     this.sql.exec("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value", key, value);
   }
 
+  /** Who the two are. The Worker says so each time, from the membership table. */
+  private know(members: string[]) {
+    const now = JSON.stringify([...members].sort());
+    if (members.length !== 2 || this.meta("members") === now) return;
+    this.setMeta("members", now);
+    this.shared.setMembers(members);
+  }
+
+  /** Send changed records to every phone but one, each person getting only what they may see. */
+  private tell(refs: { app: string; id: string }[], except?: WebSocket) {
+    const views = new Map<string, string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const who = (ws.deserializeAttachment() as Attachment | null)?.userId;
+      if (!who || ws === except) continue;
+      if (!views.has(who)) views.set(who, JSON.stringify({ t: "rec", recs: this.viewAll(who, refs) }));
+      try {
+        ws.send(views.get(who)!);
+      } catch {
+        /* socket closing */
+      }
+    }
+  }
+  private viewAll(who: string, refs: { app: string; id: string }[]) {
+    return refs.map((r) => this.shared.view(who, r.app, r.id) ?? { ...r, gone: true });
+  }
+
   private broadcast(payload: unknown, except?: WebSocket) {
     const text = JSON.stringify(payload);
     for (const ws of this.ctx.getWebSockets()) {
@@ -146,6 +176,7 @@ export class CoupleRoom extends DurableObject<Env> {
     if (!userId || !coupleId || request.headers.get("upgrade") !== "websocket") {
       return new Response("expected websocket", { status: 400 });
     }
+    this.know((request.headers.get("x-members") ?? "").split(",").filter(Boolean));
     if (!this.coupleId()) this.sql.exec("insert into meta (key, value) values ('couple_id', ?)", coupleId);
 
     const { 0: client, 1: server } = new WebSocketPair();
@@ -344,6 +375,18 @@ export class CoupleRoom extends DurableObject<Env> {
         if (r.metric) await this.ensureAlarm();
         return this.wakeBy(this.canvas.nextDue());
       }
+      case "rec.all":
+        return ws.send(JSON.stringify({ t: "rec.all", ...this.shared.all(me) }));
+      case "rec.do": {
+        const op = typeof msg.op === "string" ? msg.op.slice(0, 64) : "";
+        const r = this.shared.apply(me, msg);
+        for (const m of r.metrics ?? []) this.bump(m);
+        if (r.touched && !r.error) this.tell(r.touched, ws);
+        ws.send(JSON.stringify({ t: "rec.ok", op, error: r.error, value: r.value, recs: this.viewAll(me, r.touched ?? []), now: Date.now() }));
+        if (r.metrics?.length) await this.ensureAlarm();
+        await this.wakeBy(this.shared.nextDue());
+        return this.wakeBy(this.canvas.nextDue());
+      }
       case "since": {
         // The day they got together, shared by both.
         if (typeof msg.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(msg.date)) return;
@@ -373,7 +416,8 @@ export class CoupleRoom extends DurableObject<Env> {
   // ----- RPC from the Worker -----
 
   /** Snapshot for opening the app. Newest message first. */
-  async open(userId: string) {
+  async open(userId: string, members: string[]) {
+    this.know(members);
     return {
       messages: await this.history(null, 50),
       rev: this.lastRev(),
@@ -381,6 +425,7 @@ export class CoupleRoom extends DurableObject<Env> {
       pulse: this.pulse(userId),
       canvas: this.canvas.all(),
       since: this.meta("since"),
+      shared: this.shared.all(userId),
     };
   }
 
@@ -431,7 +476,7 @@ export class CoupleRoom extends DurableObject<Env> {
     this.canvas.drop(id);
   }
 
-  /** The couple unlinked: the canvas is kept, unreachable, for 30 days and then erased. */
+  /** The couple unlinked: the canvas and shared records are kept, unreachable, for 30 days and then erased. */
   async archive() {
     this.setMeta("erase_at", String(Date.now() + 30 * DAY));
     await this.wakeBy(Date.now() + 30 * DAY);
@@ -453,7 +498,13 @@ export class CoupleRoom extends DurableObject<Env> {
     const now = Date.now();
     const coupleId = this.coupleId();
     const eraseAt = Number(this.meta("erase_at") ?? 0);
-    const { erased, files } = eraseAt && eraseAt <= now ? { erased: [], files: this.canvas.wipe() } : this.canvas.due(now);
+    const over = eraseAt > 0 && eraseAt <= now;
+    if (over) this.shared.wipe();
+    else {
+      const lapsed = this.shared.due(now);
+      if (lapsed.length) this.tell(lapsed);
+    }
+    const { erased, files } = over ? { erased: [], files: this.canvas.wipe() } : this.canvas.due(now);
     for (const id of erased) this.broadcast({ t: "cv.erased", id });
     if (!coupleId || !files.length) return;
     // The ledger row goes only after the file is really gone, so a failed delete is retried.
@@ -483,6 +534,7 @@ export class CoupleRoom extends DurableObject<Env> {
     const today = this.sql.exec<{ c: number }>("select count(*) as c from daily").one().c;
     if (today > 0) await this.wakeBy(Date.now() + ROLLUP_EVERY_MS);
     await this.wakeBy(this.canvas.nextDue());
+    await this.wakeBy(this.shared.nextDue());
     const eraseAt = Number(this.meta("erase_at") ?? 0);
     if (eraseAt > Date.now()) await this.wakeBy(eraseAt);
   }

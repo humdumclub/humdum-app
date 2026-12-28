@@ -340,7 +340,10 @@ function edit(it){if(it.type==="note")noteSheet(it);else if(it.type==="reminder"
 function keepSticker(sp,res){var id=uid();D.my.unshift({id:id,ar:res.ar,spec:sp});save();return id}
 function download(url,name){var a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()}
 function pick(acc,multi,cb){var i=document.createElement("input");i.type="file";i.accept=acc;i.multiple=!!multi;i.style.display="none";document.body.appendChild(i);i.onchange=function(){var f=[].slice.call(i.files||[]);i.remove();if(f.length)cb(f)};i.click()}
-function shrink(file,max){var u=URL.createObjectURL(file);return loadImg(u).then(function(img){var w=img.naturalWidth,h=img.naturalHeight,s=Math.min(1,max/Math.max(w,h)),c=document.createElement("canvas");c.width=Math.round(w*s);c.height=Math.round(h*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);return new Promise(function(res){c.toBlob(function(b){res({blob:b,ar:c.height/c.width})},"image/jpeg",.86)})})}
+function shrink(file,max,aspect){var u=URL.createObjectURL(file);return loadImg(u).then(function(img){var w=img.naturalWidth,h=img.naturalHeight,s=Math.min(1,max/Math.max(w,h)),c=document.createElement("canvas"),sx=0,sy=0;
+  /* aspect (width over height) crops around the middle */
+  if(aspect){if(w/h>aspect){sx=(w-h*aspect)/2;w=h*aspect}else{sy=(h-w/aspect)/2;h=w/aspect}s=Math.min(1,max/Math.max(w,h))}
+  c.width=Math.round(w*s);c.height=Math.round(h*s);c.getContext("2d").drawImage(img,sx,sy,w,h,0,0,c.width,c.height);URL.revokeObjectURL(u);return new Promise(function(res){c.toBlob(function(b){res({blob:b,ar:c.height/c.width})},"image/jpeg",.86)})})}
 /* photos and videos go up from the phone already small; a picture without its location, too */
 function send(blob){return fetch("/api/media",{method:"POST",credentials:"same-origin",headers:{"content-type":blob.type||"application/octet-stream"},body:blob}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw new Error(j.message||"That didn't upload. Try again.");return j.id})},function(){throw new Error("You're offline. Try again in a moment.")})}
 /* show it at once, faded, and pin it for real when the file has arrived */
@@ -685,6 +688,8 @@ var SC=(function(){
 
 /* ---------- glue ---------- */
 function visible(){return root&&root.isConnected}
+/* for other screens: make a photo small (and lose its location), then store it for the two of them */
+window.HumPhoto={shrink:shrink,send:send};
 window.HumScrap={
   attach:function(slot){if(!root)mount();slot.appendChild(root);if(selItem())drawBar();[].forEach.call(board.querySelectorAll("video"),function(v){var p=v.play();p&&p.catch&&p.catch(function(){})})},
   detach:function(){if(!root)return;[].forEach.call(root.querySelectorAll("video"),function(v){v.pause()})},
@@ -698,6 +703,8 @@ window.HumScrap={
     if(what==="move"){if(stage.busy()===id)return;var m=board.querySelector('.sbit[data-id="'+id+'"]');if(m){m.classList.add("glide");setTimeout(function(){m.classList.remove("glide")},450)}D.items.forEach(function(x){stage.place(x)});return}
     if(D.items.indexOf(it)<0){pull2();return}rerenderItem(it);if(stage.sel===id)drawBar()},
   story:function(){SC.open()},
+  /* a line kept from a full jar or pot becomes a memory; `by` names who wrote it when it wasn't you */
+  note:function(t,by){if(!root)mount();var n={type:"note",text:by?t+" \u2014 "+by:t,date:iso(),color:"#FAD0E2",ar:1,w:.38};refit(n);add(n);stage.select(null)},
   /* open layers, for the phone's back button */
   depth:function(){return document.querySelectorAll(".sbscrim,.sc,.te").length},
   back:function(){if(modal){close();return true}if(document.querySelector(".te")){TE.shut();return true}if(document.querySelector(".sc")){SC.shut();return true}return false}

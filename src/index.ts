@@ -87,6 +87,7 @@ app.get("/api/room/ws", requireUser, async (c) => {
   const headers = new Headers(c.req.raw.headers);
   headers.set("x-user-id", user.id);
   headers.set("x-couple-id", couple.coupleId);
+  headers.set("x-members", (await coupleMembers(c.env, couple.coupleId)).map((m) => m.id).join(","));
   return stub.fetch(new Request(c.req.raw.url, { headers }));
 });
 
@@ -95,7 +96,7 @@ app.get("/api/room/open", requireUser, async (c) => {
   const user = c.get("user")!;
   const couple = await activeCouple(c.env, user.id);
   if (!couple) return c.json({ error: "no_couple" }, 403);
-  return c.json(await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).open(user.id));
+  return c.json(await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).open(user.id, (await coupleMembers(c.env, couple.coupleId)).map((m) => m.id)));
 });
 
 app.get("/api/room/messages", requireUser, async (c) => {

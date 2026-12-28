@@ -215,6 +215,19 @@ check("nor can someone signed out", (await fetch(`${BASE}/api/media/${mid}`)).st
 r = await api("/api/room/open", { cookie: b.cookie });
 check("the canvas comes with the app", r.json?.canvas?.items?.length === 2, r.json?.canvas);
 
+// Shared records over the wire: a sealed letter leaves only as an envelope.
+const letter = { t: "rec.do", op: "r1", app: "letter", id: crypto.randomUUID(), act: "put", data: { when: "you miss me", text: "TOP-SECRET", color: "sky", unlockAt: Date.now() + 864e5 } };
+sa.ws.send(JSON.stringify(letter));
+await sleep(200);
+check("A's letter is saved", sa.inbox.some((m) => m.t === "rec.ok" && m.op === "r1" && !m.error && m.recs[0].data.text === "TOP-SECRET"));
+check("B hears of it, without the words", sb.inbox.some((m) => m.t === "rec" && m.recs[0].id === letter.id) && !JSON.stringify(sb.inbox).includes("TOP-SECRET"));
+sb.ws.send(JSON.stringify({ t: "rec.do", op: "r2", app: "letter", id: letter.id, act: "open" }));
+sb.ws.send(JSON.stringify({ t: "rec.all" }));
+await sleep(200);
+check("B can't open it early", sb.inbox.some((m) => m.t === "rec.ok" && m.op === "r2" && m.error === "sealed"));
+const snap = await fetch(BASE + "/api/room/open", { headers: { cookie: b.cookie } }).then((x) => x.text());
+check("no list or snapshot gives it away", snap.includes(letter.id) && !snap.includes("TOP-SECRET") && !JSON.stringify(sb.inbox).includes("TOP-SECRET"));
+
 // A signed-out or uncoupled person can't open a room.
 let refused = false;
 try {

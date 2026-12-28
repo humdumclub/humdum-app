@@ -1,4 +1,5 @@
 /* The live link to the couple's room: chat, reactions, typing, presence, read position.
+   The couple's shared records live under HumRoom.data.
    Keeps one WebSocket open while the app is on screen, resends anything that didn't
    arrive, and catches up after a gap. The screen code only calls the functions at the
    bottom and listens through the handlers it passes to start(). */
@@ -46,6 +47,28 @@ function cvTell(d,mine){
   else if(d.t==="cv.move"){var i=CV.items[id];if(i){["x","y","w","rot","z"].forEach(function(k){i[k]=d[k]});if(!mine)call("canvas","move",id)}}
   else if(d.t==="cv.erased"){delete CV.items[id];delete CV.removed[id];call("canvas","gone",id,mine)}
 }
+
+/* ---------- shared records: calendar, plans, letters, games ----------
+   A record is {app,id,by,at,data,media}. put/del/undo show at once and are resent until the room
+   confirms; ask() is for anything whose answer matters now (opening, guessing, walking). */
+var RC={},ROPS=[],RPK="",WAITS={},SUBS={},skew=0;
+function saveRops(){try{localStorage.setItem(RPK,JSON.stringify(ROPS))}catch(e){}}
+function rcPending(app,id){return ROPS.some(function(o){return o.app===app&&o.id===id})}
+function rcSet(r){var b=RC[r.app]=RC[r.app]||{},old=b[r.id]||null;if(r.gone)delete b[r.id];else b[r.id]=r;return old}
+function rcSay(r,old,mine){(SUBS[r.app]||[]).slice().forEach(function(f){try{f(r,old,mine)}catch(e){}});call("rec",r,old,mine)}
+function rcTake(recs,mine){recs.forEach(function(r){if(rcPending(r.app,r.id))return;var old=rcSet(r);rcSay(r,old,mine)})}
+function rcLocal(o){var had=(RC[o.app]||{})[o.id];return {app:o.app,id:o.id,by:had?had.by:me,at:had?had.at:Date.now()+skew,data:o.data,media:o.media||null}}
+function rcOp(o){
+  o.op=crypto.randomUUID();
+  if(o.act==="put")ROPS=ROPS.filter(function(x){return x.sent||x.act!=="put"||x.app!==o.app||x.id!==o.id});
+  ROPS.push(o);saveRops();rcFlush();
+}
+function rcFlush(){ROPS.forEach(function(o){if(o.sent)return;var x=Object.assign({t:"rec.do"},o);delete x.sent;delete x.was;if(send(x))o.sent=true})}
+function rcAll(d){
+  RC={};skew=d.now-Date.now();d.recs.forEach(rcSet);
+  ROPS.forEach(function(o){if(o.act==="put")rcSet(rcLocal(o));else if(o.act==="del")rcSet({app:o.app,id:o.id,gone:true})});
+  Object.keys(SUBS).forEach(function(a){SUBS[a].slice().forEach(function(f){try{f(null)}catch(e){}})});
+  call("recs")}
 
 /* server message -> the shape the screen draws: {id,who,t|k,at,re} */
 function shape(m){
@@ -95,6 +118,15 @@ function onData(d){
       if(d.error){if(d.error!=="gone")call("canvasError",d.error);if(!cvPending(oid))send({t:"cv.all"});return}
       if(d.tell&&!cvPending(oid))cvTell(d.tell,true);
       return}
+    case "rec":rcTake(d.recs,false);return;
+    case "rec.all":rcAll(d);return;
+    case "rec.ok":{
+      skew=d.now-Date.now();
+      var w=WAITS[d.op];if(w){delete WAITS[d.op];clearTimeout(w.t);rcTake(d.recs,true);if(d.error)w.no(new Error(d.error));else w.ok(d.value);return}
+      var rp=ROPS.filter(function(o){return o.op===d.op})[0];if(!rp)return;
+      ROPS.splice(ROPS.indexOf(rp),1);saveRops();
+      if(d.error){if(d.error!=="gone")call("recError",d.error,rp.app);send({t:"rec.all"});return}
+      rcTake(d.recs,true);return}
     case "since":CV.since=d.date;call("since");return;
     case "name":call("name",d.who===me?"me":"pt",d.name);return;
     case "error":{
@@ -114,6 +146,7 @@ function connect(){
     OUT.forEach(function(x){send({t:"msg",clientId:x.cid,kind:x.kind,body:x.body})});
     Object.keys(REACT).forEach(function(id){send({t:"react",id:id,k:REACT[id]})});
     OPS.forEach(function(o){o.sent=false});cvFlush();send({t:"cv.all"});
+    ROPS.forEach(function(o){o.sent=false});rcFlush();send({t:"rec.all"});
     if(seen>seenSent&&send({t:"seen",seq:seen}))seenSent=seen;
     call("link",true);
     clearInterval(beat);beat=setInterval(function(){
@@ -148,10 +181,12 @@ window.HumRoom={
     me=opts.me;pt=opts.partner;H=handlers;OUTK="humdum-out-"+opts.couple+"-"+me;OPK="humdum-cvout-"+opts.couple+"-"+me;
     try{OPS=JSON.parse(localStorage.getItem(OPK))||[]}catch(e){OPS=[]}
     OPS.forEach(function(o){o.sent=false});
+    RPK="humdum-rec-"+opts.couple+"-"+me;try{ROPS=JSON.parse(localStorage.getItem(RPK))||[]}catch(e){ROPS=[]}
+    ROPS.forEach(function(o){o.sent=false});
     try{OUT=JSON.parse(localStorage.getItem(OUTK))||[]}catch(e){OUT=[]}
     return fetch("/api/room/open",{credentials:"same-origin"}).then(function(r){if(!r.ok)throw new Error("open "+r.status);return r.json()}).then(function(d){
       d.messages.slice().reverse().forEach(take);
-      d.canvas.since=d.since;cvAll(d.canvas);
+      d.canvas.since=d.since;cvAll(d.canvas);rcAll(d.shared);
       cursor=d.messages.length?d.messages[0].seq:0;rev=d.rev;seen=seenSent=d.seen;pulse=d.pulse;older=d.messages.length===50;
       OUT.forEach(function(x){var m={id:x.cid,cid:x.cid,who:"me",at:x.at,pend:true};m[x.kind==="sticker"?"k":"t"]=x.body;BY[m.id]=m;MSGS.push(m)});
       sort();wantOpen=true;connect();
@@ -199,6 +234,24 @@ window.HumRoom={
     erase:function(id){delete CV.removed[id];cvOp({t:"cv.del",id:id,forGood:true})},
     since:function(){return CV.since},
     setSince:function(d){CV.since=d;send({t:"since",date:d})}
+  },
+  data:{
+    me:function(){return me},pt:function(){return pt},
+    now:function(){return Date.now()+skew},
+    id:function(){return crypto.randomUUID()},
+    list:function(app){var b=RC[app]||{};return Object.keys(b).map(function(k){return b[k]}).sort(function(a,b){return a.at-b.at})},
+    get:function(app,id){return (RC[app]||{})[id]||null},
+    put:function(app,id,data,media){var o={app:app,id:id,act:"put",data:JSON.parse(JSON.stringify(data))};if(media)o.media=media;
+      var r=rcLocal(o),old=rcSet(r);rcOp(o);rcSay(r,old,true);return r},
+    del:function(app,id){var old=(RC[app]||{})[id];if(!old)return;var r={app:app,id:id,gone:true};rcSet(r);rcOp({app:app,id:id,act:"del"});rcSay(r,old,true)},
+    /* bring back something deleted in the last day; `old` is the record as it was */
+    undo:function(old){rcSet(old);rcOp({app:old.app,id:old.id,act:"undo"});rcSay(old,null,true)},
+    ask:function(app,id,act,data){return new Promise(function(ok,no){
+      var op=crypto.randomUUID();
+      if(!send({t:"rec.do",op:op,app:app,id:id,act:act,data:data})){connect();no(new Error("offline"));return}
+      WAITS[op]={ok:ok,no:no,t:setTimeout(function(){delete WAITS[op];no(new Error("offline"))},12e3)}})},
+    /* f(record, before, mine) for each change in an app; f(null) after a full refresh. Returns a way to stop. */
+    on:function(app,f){(SUBS[app]=SUBS[app]||[]).push(f);return function(){SUBS[app]=SUBS[app].filter(function(x){return x!==f})}}
   },
   track:function(type){send({t:"track",type:type})},
   stop:function(){wantOpen=false;clearTimeout(timer);clearInterval(beat);if(ws){ws.onclose=null;ws.close(1000);ws=null}}

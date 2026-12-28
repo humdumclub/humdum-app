@@ -14,6 +14,14 @@ export const MEDIA_LIFE = 60 * DAY; // then the photo or video leaves the canvas
 export const UNDO_FOR = 24 * HOUR; // removed things can come back for this long, then are erased
 const ORPHAN_AFTER = HOUR; // uploads that never made it onto the canvas
 
+/** Shared records (see shared.ts). Declared here because the media ledger has to know which photos they use. */
+export const REC_TABLE = `create table if not exists rec (
+  app text not null, id text not null, by text not null, data text not null, media text,
+  created_at integer not null, updated_at integer not null, deleted_at integer, primary key (app, id)
+)`;
+/** True for a file that neither the canvas nor a shared record uses. */
+const UNUSED = `not exists (select 1 from canvas_item i where i.media = media.id) and not exists (select 1 from rec where rec.media = media.id)`;
+
 const id = z.string().regex(/^[A-Za-z0-9_-]{8,40}$/);
 const colour = z.string().regex(/^#[0-9a-f]{6}$/i);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -90,6 +98,7 @@ export type Outcome = { tell?: unknown; error?: string; metric?: string };
 
 export class Canvas {
   constructor(private sql: SqlStorage) {
+    sql.exec(REC_TABLE);
     sql.exec(`
       create table if not exists canvas_item (
         id text primary key, type text not null, by text not null, data text not null, media text unique,
@@ -127,7 +136,7 @@ export class Canvas {
         let media: string | null = null;
         if (it.type === "photo" || it.type === "video") {
           const m = this.sql.exec<{ id: string }>("select id from media where id = ? and by = ? and kind = ? and ready = 1", it.media ?? "", me, it.type).toArray()[0];
-          if (!m || this.sql.exec("select 1 from canvas_item where media = ?", m.id).toArray().length) return { error: "bad_media" };
+          if (!m || this.sql.exec("select 1 from canvas_item where media = ? union all select 1 from rec where media = ?", m.id, m.id).toArray().length) return { error: "bad_media" };
           media = m.id;
         }
         this.sql.exec(
@@ -213,7 +222,7 @@ export class Canvas {
     }
     const files = this.sql
       .exec<{ id: string }>(
-        `select id from media where not exists (select 1 from canvas_item i where i.media = media.id)
+        `select id from media where ${UNUSED}
            and (expires_at <= ? or created_at <= ?)`,
         now, now - ORPHAN_AFTER,
       )
@@ -229,7 +238,7 @@ export class Canvas {
         `select min(at) as at from (
            select removed_at + ${UNDO_FOR} as at from canvas_item where removed_at is not null
            union all select expires_at from media
-           union all select created_at + ${ORPHAN_AFTER} from media where not exists (select 1 from canvas_item i where i.media = media.id))`,
+           union all select created_at + ${ORPHAN_AFTER} from media where ${UNUSED})`,
       )
       .one();
     return r.at;

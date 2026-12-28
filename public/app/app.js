@@ -24,7 +24,10 @@ function applyTheme(){var h=new Date().getHours(),dusk=S.theme==="dusk"||(S.them
   d.setAttribute("data-mode",dusk?"dusk":"dawn");d.toggleAttribute("data-deep",dusk);if(dusk)d.setAttribute("data-deep","1");
   if(S.skin&&S.skin!=="none")d.setAttribute("data-skin",S.skin);else d.removeAttribute("data-skin");
   var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=getComputedStyle(d).getPropertyValue("--bg").trim()}
-var tt;function toast(m){$("#toast").innerHTML="<div>"+esc(m)+"</div>";clearTimeout(tt);tt=setTimeout(function(){$("#toast").innerHTML=""},2000)}
+var tt;
+/* a line at the bottom; with `undo`, a button to take it back */
+function toast(m,undo){var t=$("#toast");t.innerHTML='<div'+(undo?' class="tundo"':'')+'>'+esc(m)+(undo?'<button type="button">Undo</button>':'')+'</div>';if(undo)t.querySelector("button").onclick=function(){t.innerHTML="";undo()};
+  clearTimeout(tt);tt=setTimeout(function(){t.innerHTML=""},undo?5000:2400)}
 
 /* ---------- icons ---------- */
 var IC={
@@ -59,28 +62,46 @@ var ART=[
 ];
 /* ---------- Us ---------- */
 /* ---------- nudges: real counts from the room, and small ideas ---------- */
-var IDEAS=["Send a voice note about one thing you noticed today","Make chai for two, no phones","Leave a note somewhere they'll find it","Ask: what was the best part of your day?","Hold hands on your next walk","Share a song that sounds like them","Take one photo together today","Plan Sunday breakfast together","Say one specific thank-you out loud","Six-second hug when you meet tonight","Show them a photo from your first year","Cook their comfort food this week","Ten minutes on the balcony together","Text them a memory of the day you met","Ask what's on their mind this week","Dance to one song in the kitchen"];
+var IDEAS=["Tell them one thing you noticed today","Make chai for two, no phones","Leave a note somewhere they'll find it","Ask: what was the best part of your day?","Hold hands on your next walk","Share a song that sounds like them","Take one photo together today","Plan Sunday breakfast together","Say one specific thank-you out loud","Six-second hug when you meet tonight","Show them a photo from your first year","Cook their comfort food this week","Ten minutes on the balcony together","Text them a memory of the day you met","Ask what's on their mind this week","Dance to one song in the kitchen"];
+/* what tapping an idea does: open an activity, or put it on today's Calendar */
+var IGO={0:"chat",2:"Open When",5:"chat",6:"us",10:"us",8:"Thank-you Jar",12:"Our Balcony",13:"chat"};
+/* things from the activities that wait for this person; also what the nav dot counts */
+function waiting(){
+  var D=HumRoom.data,me=D.me(),out=[],now=D.now(),pt=S.pt;
+  function add(t,go){out.push({k:"g",t:t,go:go})}
+  var L=D.list("letter").filter(function(r){return r.by!==me&&!r.data.openedAt&&r.data.unlockAt<=now});
+  if(L.length)add(L.length===1?"A letter is ready: open when "+L[0].data.when:L.length+" letters from "+pt+" are ready to open","Open When");
+  if(D.list("round").some(function(r){return r.by!==me&&!r.data.done}))add("Guess "+pt+"\u2019s 5 answers","Do you know me?");
+  if(D.list("jig").some(function(r){return r.by!==me&&!r.data.solved}))add("A puzzle from "+pt+" is waiting","Piece of Us");
+  [["jar","Thank-you Jar","thank-you","drop one in to open it"],["pot","Compliments","compliment","plant one to open it"]].forEach(function(v){
+    var n=0,full=false;D.list(v[0]).forEach(function(r){if(r.data.full){if(!r.data.ack[me])full=true}else n+=r.data.h.filter(function(h){return h.by!==me&&!h.open}).length});
+    if(full)add(v[0]==="jar"?"Your jar is full. Come open it":"Your pot is in full bloom",v[1]);else if(n)add(n===1?"A "+v[2]+" from "+pt+": "+v[3]:n+" "+v[2]+"s from "+pt+": "+v[3],v[1])});
+  if(D.list("maze").some(function(r){return r.data.met&&!r.data.ack[me]}))add("You two met in the maze","Meet Halfway");
+  var th=window.HumGardenThirsty?HumGardenThirsty():0;if(th)add(th===1?"One plant is thirsty":th+" plants are thirsty","Our Balcony");
+  return out}
 function nudges(){
-  var out=[],p=HumRoom.pulse(),seed=Math.floor((Date.now()+198e5)/864e5),fav=p.partnerFav?pingLabel(p.partnerFav):"";
-  [0,1].forEach(function(i){out.push({k:"i",j:(seed*7+i*5)%IDEAS.length})});
-  if(p.stickers>=3)out.unshift({k:"a",t:p.stickers+" stickers between you this week."+(fav?" "+S.pt+"'s favourite: \u201c"+fav+"\u201d.":"")});
-  /* reminders pinned on the canvas, nearest first */
-  var now=new Date();now.setHours(0,0,0,0);
-  HumRoom.canvas.items().filter(function(i){return i.type==="reminder"&&!i.data.done}).map(function(i){return {i:i,d:Math.round((new Date(i.data.date+"T00:00:00")-now)/864e5)}})
-   .filter(function(x){return x.d>=0&&x.d<=60}).sort(function(a,b){return a.d-b.d||((a.i.data.time||"99")<(b.i.data.time||"99")?-1:1)}).slice(0,3).reverse()
-   .forEach(function(x){out.unshift({k:"r",t:x.i.data.text+" \u00b7 "+(x.d===0?"today":x.d===1?"tomorrow":"in "+x.d+" days")+(x.i.data.time&&x.d<2?", "+hm(x.i.data.time):"")})});
-  if(p.streak>=3)out.splice(1,0,{k:"a",t:p.streak+" days in a row you've both shown up for each other."});
-  return out;
-}
+  var out=[],p=HumRoom.pulse(),seed=Math.floor((Date.now()+198e5)/864e5),fav=p.partnerFav?pingLabel(p.partnerFav):"",C=HumCal,t=C.today(),hm=new Date(),nw=(hm.getHours()<10?"0":"")+hm.getHours()+":"+(hm.getMinutes()<10?"0":"")+hm.getMinutes();
+  waiting().forEach(function(n){out.push(n)});
+  C.items(t).filter(function(x){return !x.done&&(x.who==="us"||x.who==="any"||x.who===HumRoom.data.me())}).slice(0,5).forEach(function(x){out.push({k:"t",x:x,t:x.t+(x.time?" \u00b7 "+C.clk(x.time)+(x.time<nw?", still open":""):"")})});
+  /* what's coming: dates and pinned reminders */
+  for(var d=1,n=0;d<=30&&n<3;d++)C.items(C.plus(t,d)).forEach(function(x){if(n<3&&!x.done&&(x.pin||x.src==="Date Plans")){n++;out.push({k:"t",x:x,t:x.t+" \u00b7 "+(d===1?"tomorrow"+(x.time?", "+C.clk(x.time):""):"in "+d+" days")})}});
+  if(p.streak>=3)out.push({k:"a",t:p.streak+" days in a row you\u2019ve both shown up for each other."});
+  if(p.stickers>=3)out.push({k:"a",t:p.stickers+" stickers between you this week."+(fav?" "+S.pt+"\u2019s favourite: \u201c"+fav+"\u201d.":"")});
+  [0,1].forEach(function(i){out.splice(Math.min(out.length,i?5:2),0,{k:"i",j:(seed*7+i*5)%IDEAS.length})});
+  return out}
+function nudgeGo(){
+  var n=NUD[nIdx];if(!n||n.k==="a")return;
+  if(n.k==="g"){API.go(n.go);return}
+  if(n.k==="t"){if(n.x.src)API.go(n.x.src);else if(n.x.pin)$("#pg").scrollTop=0;else HumCal.show(n.x.k);return}
+  var g=IGO[n.j];if(!g)HumCal.addToday(IDEAS[n.j]);else if(g==="chat")openChat();else if(g==="us")$("#pg").scrollTop=0;else API.go(g)}
 var NUD=[],nIdx=0;
-function hm(t){var p=t.split(":"),h=+p[0];return (h%12||12)+(p[1]==="00"?"":":"+p[1])+(h<12?" am":" pm")}
 function nMsg(n){
   var txt=n.t||IDEAS[n.j],L=txt.length,fs=L<=32?15:L<=60?14:13;
-  return '<div class="nmsg"><i class="ndt" style="background:'+(n.k==="a"?"#9FE0C0":n.k==="r"?"#E46A9E":"#B3A0F2")+'"></i><p class="nt" style="font-size:'+fs+'px">'+esc(txt)+'</p></div>';
+  return '<div class="nmsg"><i class="ndt" style="background:'+(n.k==="a"?"#9FE0C0":n.k==="t"?HumCal.CAT[n.x.cat]:n.k==="g"?"#E46A9E":"#B3A0F2")+'"></i><p class="nt" style="font-size:'+fs+'px">'+esc(txt)+'</p></div>';
 }
 function nudgeHtml(){
   NUD=nudges();if(nIdx>=NUD.length)nIdx=0;
-  return '<section class="nbox" aria-label="Ideas and notes"><div class="nin" id="nin" aria-live="polite">'+nMsg(NUD[nIdx])+'</div></section>';
+  return '<section class="nbox" role="button" tabindex="0" data-act="nudge" aria-label="Nudges. Tap to open"><div class="nin" id="nin" aria-live="polite">'+nMsg(NUD[nIdx])+'</div></section>';
 }
 /* ---------- Chat ---------- */
 function chatLoad(){return HumRoom.list()}
@@ -191,16 +212,13 @@ function pingGlow(mid,k){
   openChat(function(){var b=mid?document.querySelector('[data-mid="'+mid+'"]'):null;if(!b){var all=document.querySelectorAll('.cm.st');for(var i=all.length-1;i>=0;i--){if(all[i].innerHTML.indexOf("sk-"+k+'"')>-1){b=all[i];break}}}
     if(!b)return;var st=b.closest&&b.closest(".stack");if(st&&b.classList.contains("cst")&&!st.classList.contains("open")){b=st}var box=$("#cmsgs");if(box)box.scrollTop+=b.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/2;b.classList.remove("glow");void b.offsetWidth;b.classList.add("glow");setTimeout(function(){b.classList.remove("glow")},6000)});
 }
-/* The calendar arrives in the next release; until then its page says so. */
-function soonHtml(name,art){return '<div class="soonp"><div class="soonart" aria-hidden="true">'+art+'</div><b>'+name+'</b><span>Soon</span></div>'}
 function vUs(){
   return topBar()+'<div class="pg scroll" id="pg"><div class="usfold solo">'+
    '<div class="cvwrap"><section id="sbslot" aria-label="Our shared canvas"></section><span class="cvlive"><i></i>Shared</span></div>'+
    '<div class="nwrap">'+nudgeHtml()+'<button class="nchat'+(S.chatOpen?" on":"")+'" data-act="chat" aria-expanded="'+!!S.chatOpen+'" aria-controls="uschat" aria-label="Chat with '+esc(S.pt)+'">'+IC.chat+dotHtml(HumRoom.unread())+'</button></div>'+
    (S.chatOpen?chatHtml():'')+'</div></div>';
 }
-function vTasks(){var h=new Date().getHours();
-  return topBar()+'<div class="pg soonpg" id="pg">'+soonHtml("Calendar",'<img class="soontile" src="tiles/dates_'+(h>=19||h<6?"night":"day")+'.webp" alt="">')+'</div>'}
+function vTasks(){return topBar()+HumCal.view()}
 
 /* ---------- Activities ---------- */
 var GAMES=[],CLEAN=[];
@@ -210,8 +228,16 @@ var TILES={"Micro-dates":"microdate","Compliments":"compliments","Thank-you Jar"
 function tileIcon(g){var n=TILES[g.title],ic=g.icon||"";if(!n)return ic;var h=new Date().getHours(),k=n.slice(-1)==="!"?n.slice(0,-1)+"_night":n+(h>=19||h<6?"_night":"_day"),st=ic.indexOf('<span class="gbs">');return '<img class="axtile" src="tiles/'+k+'.webp" alt="" draggable="false">'+(st>-1?ic.slice(st):"")}
 function gameTile(g,i,extra){var lock=false;
   return '<button class="gi sq '+(extra?extra+" ":"")+(g.soon?"soon ":"")+(g.tint||"tb")+(lock?" lk":"")+'" data-act="game" data-v="'+i+'" aria-label="'+esc(g.title)+(lock?", locked, 18 plus":"")+'"><span class="gic">'+(lock?IC.lock:(tileIcon(g)||'<svg viewBox="0 0 52 52" aria-hidden="true">'+ART[i%ART.length]+'</svg>'))+'</span><b>'+esc(g.title)+'</b></button>'}
+/* the two you open most on this phone, and one you haven't tried */
+var OPENS={};try{OPENS=JSON.parse(localStorage.getItem("humdum-opens"))||{}}catch(e){}
+function suggested(){
+  var ok=GAMES.map(function(g,i){return {g:g,i:i}}).filter(function(o){return !o.g.soon&&!o.g.priv&&o.g.cat!=="store"});
+  var top=ok.filter(function(o){return OPENS[o.g.title]}).sort(function(a,b){return OPENS[b.g.title]-OPENS[a.g.title]}).slice(0,2);
+  ["Micro-dates","Do you know me?","Open When"].forEach(function(t){if(top.length<2){var o=ok.filter(function(x){return x.g.title===t&&top.indexOf(x)<0})[0];if(o)top.push(o)}});
+  var fresh=ok.filter(function(o){return !OPENS[o.g.title]&&top.indexOf(o)<0});
+  return {top:top,fresh:fresh.length?fresh[new Date().getDate()%fresh.length]:null}}
 function vPlay(){
-  var body="";
+  var sg=suggested(),body='<section class="hs sugg"><div class="hh"><span>Suggested</span></div><div class="ggrid">'+sg.top.map(function(o){return gameTile(o.g,o.i)}).join("")+(sg.fresh?gameTile(sg.fresh.g,sg.fresh.i,"try"):"")+'</div></section>';
   SECS.forEach(function(sc){
     var list=GAMES.map(function(g,i){return {g:g,i:i}}).filter(function(o){return (CATMAP[o.g.cat]||o.g.cat)===sc[0]}).sort(function(a,b){return ((a.g.soon?100:0)+(a.g.ord||0))-((b.g.soon?100:0)+(b.g.ord||0))||a.i-b.i}).map(function(o){return gameTile(o.g,o.i)}).join("");
     if(list)body+='<section class="hs"><div class="hh"><span>'+sc[1]+'</span></div><div class="ggrid">'+list+'</div></section>';
@@ -223,18 +249,30 @@ var TRACK={"Adjust Maadi":"open_adjust","Mood Nudge":"open_mood","Anger Translat
 function openGame(i){
   var g=GAMES[i];if(!g)return;
   if(g.soon){toast(g.title+" is coming soon.");return}
-  CLEAN=[];S.game=i;if(TRACK[g.title])HumRoom.track(TRACK[g.title]);
+  CLEAN=[];S.game=i;if(!g.priv&&g.cat!=="store"){OPENS[g.title]=(OPENS[g.title]||0)+1;try{localStorage.setItem("humdum-opens",JSON.stringify(OPENS))}catch(e){}}
+  if(TRACK[g.title])HumRoom.track(TRACK[g.title]);
   $("#gameroot").innerHTML='<div class="og" role="dialog" aria-modal="true" aria-label="'+esc(g.title)+'"><div class="oghd"><div><b>'+esc(g.title)+'</b></div></div><div class="ogst" id="gstage"></div></div>';
   try{g.mount($("#gstage"),API)}catch(e){$("#gstage").textContent="This game could not start."}
   updClosers();
 }
-function closeGame(){S.game=null;var c=CLEAN;CLEAN=[];c.forEach(function(f){try{f()}catch(e){}});$("#gameroot").innerHTML="";render()}
+/* RET: an activity opened from inside another (the jar and the pot stand on the balcony); back returns there */
+var RET=null;
+function closeGame(){var ret=RET;RET=null;S.game=null;var c=CLEAN;CLEAN=[];c.forEach(function(f){try{f()}catch(e){}});$("#gameroot").innerHTML="";render();if(ret)openGame(gameByTitle(ret))}
+function clearSheets(){document.querySelectorAll(".axs").forEach(function(x){x.remove()})}
 /* what an activity may use. say() sends a real chat message. */
-var API={onClose:function(f){CLEAN.push(f)},toast:toast,close:closeGame,say:function(t){HumRoom.post({t:t})},
+var API={onClose:function(f){CLEAN.push(f)},toast:toast,close:closeGame,$:$,esc:esc,IC:IC,refresh:render,
+ go:function(t){var i=gameByTitle(t);if(i<0)return;RET=null;clearSheets();if(S.game!=null)closeGame();S.sheet=false;if(S.page!=="play"){S.page="play";render()}openGame(i)},
+ page:function(p){RET=null;clearSheets();if(S.game!=null)closeGame();S.sheet=false;S.page=p;render()},
+ open:function(t,from){var i=gameByTitle(t);if(i<0)return;closeGame();openGame(i);RET=from},
+ /* a card over everything; the back pill, the system back and a tap outside close it */
+ sheet:function(html){var d=document.createElement("div");d.className="axs";d.innerHTML='<div class="axs-card" role="dialog" aria-modal="true">'+html+'</div>';document.body.appendChild(d);d.addEventListener("click",function(e){if(e.target===d)d.remove()});return d},
+ clearSheets:clearSheets,
+ pin:function(t,by){HumScrap.note(t,by)},
+ /* the plain words for why the room said no */
+ why:function(e){var c=e&&e.message;toast(c==="offline"?"You\u2019re offline. Try again in a moment.":c==="too_many"?"There\u2019s no room for more here.":"That didn\u2019t work. Try again.")},
+ say:function(t){HumRoom.post({t:t})},
  info:function(){return {me:S.me,pt:S.pt}},me:function(){return S.me},pt:function(){return S.pt},adult:function(){return true},
  ownsPack:function(id){return owned().packs.indexOf(id)>-1},buyPack:function(id){var o=owned();if(o.packs.indexOf(id)<0){o.packs.push(id);save();HumRoom.track("add_pack")}}};
-/* Activities still to come, shown as "Soon" */
-[["Micro-dates","spark","tb"],["Compliments","spark","tp"],["Thank-you Jar","spark","tl"],["Travel Plans","plans","tb"],["Date Plans","plans","tp"],["Our Balcony","cozy","tp"],["Open When","cozy","tv"],["Do you know me?","play","tl"],["Meet Halfway","play","tv"],["Piece of Us","play","tl"]].forEach(function(g){GAMES.push({title:g[0],cat:g[1],tint:g[2],soon:true,mount:function(){}})});
 GAMES.push({ord:5,title:"Adjust Maadi",sub:"Fit everything in. Five minutes, a cup of chai, no losing.",cat:"cozy",tint:"tb",
  icon:'<img class="axtile" src="adjust/backdrops/kitchen.webp" alt=""><img class="amtile" src="adjust/sprites/kitchen_atta-tin_2x2.webp" alt="">',
  mount:function(el,A){el.classList.add("frame");el.innerHTML='<iframe class="amframe" src="adjust/index.html" title="Adjust Maadi"></iframe>';var f=el.querySelector("iframe");
@@ -278,13 +316,14 @@ function sheetHtml(){
    '</div></div>';
 }
 var scrollKeep={};
-function closersOn(){return !!(S.sheet||S.game!=null||(S.page==="us"&&S.chatOpen))}
+function closersOn(){return !!(S.sheet||S.game!=null||(S.page==="us"&&S.chatOpen)||document.querySelector(".axs"))}
 function updClosers(){var c=$("#closers");if(!c){c=document.createElement("div");c.id="closers";c.innerHTML='<button class="backb" data-act="closeall">back</button>';document.body.appendChild(c)}
-  var on=closersOn();c.classList.toggle("on",on);c.classList.toggle("lefty",S.hand==="l");document.body.classList.toggle("ovl",S.game!=null||!!S.sheet);hSoon()}
+  c.classList.toggle("lefty",S.hand==="l");paintClosers();hSoon()}
+function paintClosers(){var c=$("#closers");if(c)c.classList.toggle("on",closersOn());document.body.classList.toggle("ovl",S.game!=null||!!S.sheet||!!document.querySelector(".axs"))}
 /* system back: every open layer gets a history entry, so Android back / iOS edge-swipe close the top layer */
 var hDepth=0,hSkip=0,hQ=false,IS_ANDROID=/Android/i.test(navigator.userAgent);
 function layerDepth(){return document.querySelectorAll(".axs").length+HumScrap.depth()+(S.sheet?1:0)+(S.game!=null?1:0)+(S.page==="us"&&S.chatOpen?1:0)}
-function hSync(){hQ=false;var d=layerDepth();
+function hSync(){hQ=false;paintClosers();var d=layerDepth();
   while(hDepth<d){try{history.pushState({hd:hDepth+1},"")}catch(e){}hDepth++}
   if(hDepth>d){var n=hDepth-d;hDepth=d;hSkip++;try{history.go(-n)}catch(e){hSkip--}}}
 function hSoon(){if(!hQ){hQ=true;Promise.resolve().then(hSync)}}
@@ -296,9 +335,10 @@ function closeTop(){if(HumScrap.back())return;var sub=document.querySelectorAll(
   if(S.sheet){S.sheet=false;render();return}if(S.game!=null){var tg=GAMES[S.game];if(tg&&tg.back&&tg.back())return;closeGame();return}if(S.chatOpen){S.chatOpen=false;render();return}}
 function render(){
   var old=$("#pg"),pos=old?old.scrollTop:0,keep=scrollKeep.page,ci=$("#cin"),draft=ci?ci.value:"",box=$("#cmsgs"),low=!box||box.scrollHeight-box.scrollTop-box.clientHeight<60,btop=box?box.scrollTop:0;
+  var cal=S.page==="tasks"&&keep==="tasks"?HumCal.keep():null;
   $("#view").innerHTML=S.page==="us"?vUs():S.page==="play"?vPlay():vTasks();$("#nav").innerHTML=navHtml();$("#sheetroot").innerHTML=sheetHtml();
   var pg=$("#pg");if(pg&&keep===S.page)pg.scrollTop=pos;
-  scrollKeep.page=S.page;save();
+  scrollKeep.page=S.page;save();if(S.page==="tasks")HumCal.after(cal);
   /* a half-typed message and the place in the thread survive a redraw */
   ci=$("#cin");if(ci){ci.value=draft;box=$("#cmsgs");box.scrollTop=low?box.scrollHeight:btop;chatAfter()}
   HumScrap[S.page==="us"?"attach":"detach"]($("#sbslot"));
@@ -312,10 +352,12 @@ document.addEventListener("click",function(e){
   var a=el.getAttribute("data-act"),v=el.getAttribute("data-v");
   if(a==="sheet-close"&&el.classList.contains("scrim")&&e.target!==el)return;
   switch(a){
-   case "page":if(S.game!=null)closeGame();S.sheet=false;S.page=v;render();navShow();return;
+   case "page":if(v==="tasks"&&S.page==="tasks"&&S.game==null)HumCal.home(),scrollKeep.page=null;API.page(v);navShow();return;
+   case "nudge":nudgeGo();return;
+   case "cal-day":case "cal-cat":case "cal-tick":case "cal-own":case "cal-open":HumCal.act(a,v);return;
    case "navpeek":navShow();return;
    case "ping":(function(){if(!(S.page==="us"&&S.chatOpen))openChat();var m=chatPush({k:v}),b=document.querySelector('[data-mid="'+m.id+'"]');if(b)b.classList.add("sent")})();return;
-   case "pban":(function(){var bn=document.getElementById("pban"),m=HumRoom.get(v);if(bn)bn.remove();if(S.game!=null)closeGame();S.sheet=false;if(m&&m.k)pingGlow(v,m.k);else openChat()})();return;
+   case "pban":(function(){var bn=document.getElementById("pban"),m=HumRoom.get(v);if(bn)bn.remove();API.page("us");if(m&&m.k)pingGlow(v,m.k);else openChat()})();return;
    case "profile":S.sheet=true;render();return;
    case "sheet-close":S.sheet=false;render();return;
    case "theme":S.theme=v;applyTheme();render();return;
@@ -341,6 +383,7 @@ document.addEventListener("change",function(e){
   if(e.target.id!=="nameMe")return;var v=e.target.value.trim();if(!v||v===S.meFull){e.target.value=S.meFull;return}
   post("/api/profile/name",{name:v}).then(function(r){if(!r.okHttp){toast(r.message||"Couldn't save your name.");return}S.meFull=v;S.me=first(v);render()},function(){toast("You're offline. Try again in a moment.")});
 });
+document.addEventListener("keydown",function(e){if((e.key==="Enter"||e.key===" ")&&e.target.classList&&e.target.classList.contains("nbox")){e.preventDefault();nudgeGo()}});
 /* nav shows on scroll, then tucks itself away */
 var navT;function navShow(){var n=$("#nav");if(!n)return;n.classList.remove("hid");document.body.classList.add("navon");$("#navpeek").classList.remove("on");clearTimeout(navT);navT=setTimeout(navHide,2600)}
 function navHide(){return;var n=$("#nav");if(n.matches(":focus-within")||n.matches(":hover")){navT=setTimeout(navHide,1500);return}n.classList.add("hid");document.body.classList.remove("navon");$("#navpeek").classList.add("on")}
@@ -395,22 +438,50 @@ var ON={
   seen:paintUnread,
   name:function(who,n){if(who==="me"){S.meFull=n;S.me=first(n)}else S.pt=first(n);if(!S.sheet)render()},
   link:function(up){clearTimeout(linkT);if(up){linkSlow=false;paintStatus()}else linkT=setTimeout(function(){linkSlow=true;paintStatus()},2500)},
-  awake:function(){applyTheme();if(chatVisible()){HumRoom.markSeen();paintUnread()}},
+  awake:function(){applyTheme();HumCal.wake();soonDraw();if(chatVisible()){HumRoom.markSeen();paintUnread()}},
   canvas:function(what,id,mine){
     if(!ME)return;
     HumScrap.change(what,id);
     if(what==="new"&&!mine){var i=HumRoom.canvas.get(id);if(i&&i.by!==ME.user.id&&!document.hidden&&(S.page!=="us"||S.game!=null||chatVisible()))toast(S.pt+" pinned "+PINNED[i.type]+".");markCanvas()}
     paintNudge()},
   canvasError:function(code){toast(code==="canvas_full"?"The canvas is full. Remove something first.":"That didn't save. Try again.")},
+  /* a shared record changed: say what the partner did, and redraw what shows it */
+  rec:function(r,old,mine){
+    if(!ME)return;
+    if(!mine&&!document.hidden){var g=S.game!=null?GAMES[S.game]:null,t=!(g&&g.app===r.app)&&news(r,old);if(t)toast(t)}
+    soonDraw()},
+  recs:function(){if(ME)soonDraw()},
+  recError:function(code,app){if(app!=="tick")toast(code==="too_many"?"There\u2019s no room for more here.":code==="bad_media"?"That photo didn\u2019t save. Add it again.":"That didn\u2019t save. Try again.")},
   since:function(){var e=$("#since");if(e)e.value=HumRoom.canvas.since()||""},
   gone:leave,
   doubt:function(){fetch("/api/me",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(m){if(m.signedIn===false||(m.signedIn&&!(m.couple&&m.couple.paired)))leave()}).catch(function(){})}
 };
+/* several changes in a row need one redraw */
+var drawT=null;
+function soonDraw(){clearTimeout(drawT);drawT=setTimeout(function(){if(!ME||S.game!=null)return;if(S.page==="us")paintNudge();else render()},30)}
+function news(r,old){
+  var pt=S.pt,d=r.data,me=HumRoom.data.me(),his=r.by!==me;
+  if(r.gone)return "";
+  function more(k){return d[k].filter(function(x){return x.by!==me}).length-(old&&old.data[k]?old.data[k].filter(function(x){return x.by!==me}).length:0)}
+  switch(r.app){
+    case "task":return old||!his?"":pt+" added: "+d.t;
+    case "tick":{var i=HumCal.items(r.id.slice(-10)).filter(function(x){return x.k===r.id})[0];return i&&his?pt+" did it: "+i.t:""}
+    case "md":return "Today\u2019s micro-date: "+d.t;
+    case "trip":case "date":return old||!his?"":pt+" added "+(d.name||"a photo")+" to "+(r.app==="trip"?"Travel Plans":"Date Plans")+".";
+    case "letter":return !old&&his?pt+" sealed a letter for you.":!his&&d.openedAt&&!(old&&old.data.openedAt)?pt+" opened your letter.":"";
+    case "round":return !old&&his?pt+" answered 5 for you to guess.":!his&&d.done&&!(old&&old.data.done)?pt+" finished guessing you.":"";
+    case "jar":return more("h")>0?pt+" dropped a thank-you in the jar.":"";
+    case "pot":return more("h")>0?pt+" planted a compliment.":"";
+    case "garden":{var l=d.log.filter(function(x){return x.who!==me&&x.who!=="sys"}).pop(),o=old?old.data.log.filter(function(x){return x.who!==me&&x.who!=="sys"}).pop():null;return l&&(!o||l.t>o.t)?pt+" "+l.txt+".":""}
+    case "maze":return d.met&&!(old&&old.data.met)?"You two met in the maze!":"";
+    case "jig":return !old&&his?pt+" made you a puzzle.":!his&&d.solved&&!(old&&old.data.solved)?pt+" solved your puzzle.":"";
+  }
+  return ""}
 var PINNED={photo:"a photo",video:"a video",note:"a memory",reminder:"a reminder",sticker:"a sticker"};
 /* what the partner pinned since this phone last looked */
 function markCanvas(){try{localStorage.setItem("humdum-cv-seen",String(Date.now()))}catch(e){}}
 function newPins(){var t=+(localStorage.getItem("humdum-cv-seen")||0),n=t?HumRoom.canvas.items().filter(function(i){return i.by!==ME.user.id&&i.at>t}):[];markCanvas();return n}
-function nKey(){return NUD.map(function(n){return n.t||n.j}).join("|")}
+function nKey(){return NUD.map(function(n){return n.k+(n.t||n.j)}).join("|")}
 function paintNudge(){var o=nKey();NUD=nudges();if(nKey()!==o){nIdx=0;var b=$("#nin");if(b)b.innerHTML=nMsg(NUD[0])}}
 function boot(){
   $("#view").innerHTML='<div class="bootp" aria-label="Opening Humdum"><span class="brand"><i>HUM</i><i>DUM</i></span></div>';
