@@ -1,0 +1,268 @@
+// One CoupleRoom per couple. It holds the couple's chat history and activity
+// log in its own SQLite storage (so no single database fills up as couples
+// grow), delivers live events over WebSockets, and rolls up daily counts
+// into D1 for analytics. It never sees anyone outside the couple: the Worker
+// checks the session and membership before forwarding a connection here.
+import { DurableObject } from "cloudflare:workers";
+import type { Env } from "./env";
+import { istDay } from "./lib/util";
+
+type Attachment = { userId: string };
+
+export type ChatMessage = {
+  seq: number;
+  id: string;
+  clientId: string;
+  sender: string;
+  kind: "text" | "sticker";
+  body: string;
+  createdAt: number;
+  deletedAt: number | null;
+};
+
+const MAX_TEXT = 4000;
+const ROLLUP_EVERY_MS = 60 * 60 * 1000; // flush daily counts to D1 hourly
+
+export class CoupleRoom extends DurableObject<Env> {
+  private sql: SqlStorage;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    ctx.blockConcurrencyWhile(async () => this.migrate());
+    // Answer keep-alive pings without waking the object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+  }
+
+  private migrate() {
+    this.sql.exec(`
+      create table if not exists meta (key text primary key, value text not null);
+      create table if not exists message (
+        seq integer primary key autoincrement,
+        id text not null unique,
+        client_id text not null unique,
+        sender text not null,
+        kind text not null,
+        body text not null,
+        created_at integer not null,
+        deleted_at integer
+      );
+      create table if not exists activity (
+        seq integer primary key autoincrement,
+        actor text not null,
+        type text not null,
+        meta text,
+        created_at integer not null
+      );
+      create index if not exists activity_created on activity (created_at);
+      create table if not exists daily (day text not null, metric text not null, n integer not null, primary key (day, metric));
+    `);
+  }
+
+  private coupleId(): string | null {
+    const row = this.sql.exec<{ value: string }>("select value from meta where key = 'couple_id'").toArray()[0];
+    return row?.value ?? null;
+  }
+
+  private bump(metric: string) {
+    this.sql.exec(
+      "insert into daily (day, metric, n) values (?, ?, 1) on conflict (day, metric) do update set n = n + 1",
+      istDay(),
+      metric,
+    );
+  }
+
+  private async ensureAlarm() {
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + ROLLUP_EVERY_MS);
+  }
+
+  private broadcast(payload: unknown, except?: WebSocket) {
+    const text = JSON.stringify(payload);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
+      try {
+        ws.send(text);
+      } catch {
+        /* socket closing */
+      }
+    }
+  }
+
+  private online(): string[] {
+    const ids = new Set<string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (a) ids.add(a.userId);
+    }
+    return [...ids];
+  }
+
+  // ----- WebSocket entry (called by the Worker after it checked membership) -----
+
+  async fetch(request: Request): Promise<Response> {
+    const userId = request.headers.get("x-user-id");
+    const coupleId = request.headers.get("x-couple-id");
+    if (!userId || !coupleId || request.headers.get("upgrade") !== "websocket") {
+      return new Response("expected websocket", { status: 400 });
+    }
+    if (!this.coupleId()) this.sql.exec("insert into meta (key, value) values ('couple_id', ?)", coupleId);
+
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [userId]);
+    server.serializeAttachment({ userId } satisfies Attachment);
+    server.send(JSON.stringify({ t: "hello", you: userId, online: this.online(), lastSeq: this.lastSeq() }));
+    this.broadcast({ t: "presence", online: this.online() }, server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private lastSeq(): number {
+    const row = this.sql.exec<{ s: number | null }>("select max(seq) as s from message").toArray()[0];
+    return row?.s ?? 0;
+  }
+
+  async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    const me = (ws.deserializeAttachment() as Attachment | null)?.userId;
+    if (!me || typeof data !== "string" || data.length > 16_000) return;
+    let msg: any;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return;
+    }
+
+    switch (msg?.t) {
+      case "msg": {
+        const kind = msg.kind === "sticker" ? "sticker" : "text";
+        const body = typeof msg.body === "string" ? msg.body : "";
+        const clientId = typeof msg.clientId === "string" ? msg.clientId.slice(0, 64) : "";
+        if (!clientId || !body.trim()) return ws.send(JSON.stringify({ t: "error", code: "empty", clientId }));
+        if (kind === "text" && body.length > MAX_TEXT) return ws.send(JSON.stringify({ t: "error", code: "too_long", clientId }));
+        if (kind === "sticker" && !/^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,32})?$/i.test(body)) {
+          return ws.send(JSON.stringify({ t: "error", code: "bad_sticker", clientId }));
+        }
+        // Idempotent: a retry with the same clientId never creates a duplicate.
+        const existing = this.sql.exec<ChatMessage>(
+          "select seq, id, client_id as clientId, sender, kind, body, created_at as createdAt, deleted_at as deletedAt from message where client_id = ?",
+          clientId,
+        ).toArray()[0];
+        if (existing) return ws.send(JSON.stringify({ t: "msg", m: existing }));
+
+        const m = {
+          id: crypto.randomUUID(),
+          clientId,
+          sender: me,
+          kind,
+          body,
+          createdAt: Date.now(),
+        };
+        const seq = this.sql
+          .exec<{ seq: number }>(
+            "insert into message (id, client_id, sender, kind, body, created_at) values (?, ?, ?, ?, ?, ?) returning seq",
+            m.id,
+            m.clientId,
+            m.sender,
+            m.kind,
+            m.body,
+            m.createdAt,
+          )
+          .one().seq;
+        this.bump(kind === "sticker" ? "sticker" : "msg");
+        await this.ensureAlarm();
+        this.broadcast({ t: "msg", m: { ...m, seq, deletedAt: null } });
+        return;
+      }
+      case "sync": {
+        // Reconnect: send everything after the last seq the client saw.
+        const after = Number.isFinite(msg.afterSeq) ? Number(msg.afterSeq) : 0;
+        const rows = this.sql
+          .exec<ChatMessage>(
+            "select seq, id, client_id as clientId, sender, kind, body, created_at as createdAt, deleted_at as deletedAt from message where seq > ? order by seq limit 200",
+            after,
+          )
+          .toArray();
+        return ws.send(JSON.stringify({ t: "sync", messages: rows, more: rows.length === 200 }));
+      }
+      case "typing":
+        return this.broadcast({ t: "typing", who: me }, ws);
+      default:
+        return;
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number) {
+    try {
+      ws.close(code, "bye");
+    } catch {
+      /* already closed */
+    }
+    this.broadcast({ t: "presence", online: this.online().filter(Boolean) }, ws);
+  }
+
+  async webSocketError(ws: WebSocket) {
+    this.broadcast({ t: "presence", online: this.online() }, ws);
+  }
+
+  // ----- RPC from the Worker -----
+
+  /** Older messages for scrolling up. Newest first. */
+  async history(beforeSeq: number | null, limit = 50): Promise<ChatMessage[]> {
+    const n = Math.min(Math.max(limit, 1), 100);
+    const rows = this.sql
+      .exec<ChatMessage>(
+        `select seq, id, client_id as clientId, sender, kind, body, created_at as createdAt, deleted_at as deletedAt
+           from message where (? is null or seq < ?) order by seq desc limit ?`,
+        beforeSeq,
+        beforeSeq,
+        n,
+      )
+      .toArray();
+    return rows.map((r) => (r.deletedAt ? { ...r, body: "" } : r));
+  }
+
+  /** Record a couple activity (task done, garden watered...). Content-free. */
+  async logActivity(actor: string, type: string, meta?: Record<string, string | number>) {
+    this.sql.exec(
+      "insert into activity (actor, type, meta, created_at) values (?, ?, ?, ?)",
+      actor,
+      type.slice(0, 40),
+      meta ? JSON.stringify(meta).slice(0, 500) : null,
+      Date.now(),
+    );
+    this.bump(`act_${type.slice(0, 32)}`);
+    await this.ensureAlarm();
+    this.broadcast({ t: "activity", actor, type });
+  }
+
+  /** Close every socket, e.g. after the couple unlinks. */
+  async closeAll(reason: string) {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(4001, reason);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  // ----- Hourly rollup of daily counts into D1 -----
+
+  async alarm() {
+    const coupleId = this.coupleId();
+    const rows = this.sql.exec<{ day: string; metric: string; n: number }>("select day, metric, n from daily").toArray();
+    if (coupleId && rows.length) {
+      await this.env.DB.batch(
+        rows.map((r) =>
+          this.env.DB.prepare(
+            `insert into couple_daily_stats (couple_id, day, metric, n) values (?, ?, ?, ?)
+             on conflict (couple_id, day, metric) do update set n = excluded.n`,
+          ).bind(coupleId, r.day, r.metric, r.n),
+        ),
+      );
+      // Keep only today's running counts here; past days are final in D1.
+      this.sql.exec("delete from daily where day < ?", istDay());
+    }
+    // Keep rolling up while the couple is active today.
+    const today = this.sql.exec<{ c: number }>("select count(*) as c from daily").one().c;
+    if (today > 0) await this.ctx.storage.setAlarm(Date.now() + ROLLUP_EVERY_MS);
+  }
+}

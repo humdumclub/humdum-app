@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Humdum admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --purple:#7B3FE4; --pink:#E83E8C; --ink:#f5f1ff; --muted:#b9b0d6; --line:rgba(255,255,255,.14); }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Rubik,system-ui,sans-serif; color:var(--ink); background:#140f24; padding:20px 16px 40px; }
+  main { max-width:760px; margin:0 auto; }
+  h1 { font-size:22px; } h2 { font-size:17px; margin:28px 0 10px; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .stat { background:rgba(255,255,255,.07); border:1px solid var(--line); border-radius:16px; padding:12px; }
+  .stat b { display:block; font-size:24px; } .stat span { color:var(--muted); font-size:12px; }
+  form { display:grid; grid-template-columns:1fr 1fr 80px 80px; gap:8px; align-items:end; }
+  label { font-size:12px; color:var(--muted); display:block; margin-bottom:4px; }
+  input { width:100%; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:rgba(0,0,0,.25); color:var(--ink); font:inherit; }
+  button { padding:11px 14px; border:0; border-radius:999px; font:inherit; font-weight:700; color:#fff;
+    background:linear-gradient(90deg,var(--purple),var(--pink)); cursor:pointer; }
+  button.small { padding:6px 10px; font-size:12px; background:transparent; border:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  .new { background:rgba(123,63,228,.18); border:1px solid rgba(155,107,255,.5); border-radius:14px; padding:12px; margin-top:12px; }
+  .new code { display:block; font-size:15px; margin:4px 0; user-select:all; }
+  .muted { color:var(--muted); } a { color:#c8b3ff; }
+  @media (max-width:600px) { form { grid-template-columns:1fr 1fr; } .stats { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Humdum test admin</h1>
+  <div id="gate" class="muted">Checking access…</div>
+  <div id="app" hidden>
+    <div class="stats" id="stats"></div>
+
+    <h2>New beta invites</h2>
+    <form id="make">
+      <div><label>Note (who it's for)</label><input id="note" maxlength="120" placeholder="Priya & Arjun"></div>
+      <div><label>Lock to email (optional)</label><input id="email" type="email" placeholder="priya@example.com"></div>
+      <div><label>How many</label><input id="count" type="number" min="1" max="50" value="1"></div>
+      <div><label>Days valid</label><input id="days" type="number" min="1" max="90" value="14"></div>
+      <button style="grid-column:1/-1">Create</button>
+    </form>
+    <div id="created"></div>
+
+    <h2>All invites</h2>
+    <table><thead><tr><th>Note</th><th>Status</th><th>Used by</th><th>Expires</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    <p class="muted" style="margin-top:20px"><a href="/">Back to the app</a></p>
+  </div>
+</main>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
+const fmt = (ms) => ms ? new Date(ms).toLocaleDateString("en-IN", { day:"numeric", month:"short" }) : "";
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, ...(await r.json().catch(() => ({}))) };
+}
+function status(i) {
+  if (i.usedAt) return "Used";
+  if (i.revokedAt) return "Revoked";
+  if (i.expiresAt < Date.now()) return "Expired";
+  return "Open";
+}
+async function load() {
+  const [o, list] = await Promise.all([api("/api/admin/overview"), api("/api/admin/invites")]);
+  if (o.status === 401) { $("#gate").innerHTML = 'Sign in first on <a href="/">the app</a>.'; return; }
+  if (o.status === 403) { $("#gate").textContent = "This account isn't an admin."; return; }
+  $("#gate").hidden = true; $("#app").hidden = false;
+  $("#stats").innerHTML = [["Users", o.users], ["Couples", o.activeCouples], ["Paired", o.pairedCouples], ["Open invites", o.openInvites]]
+    .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join("");
+  $("#rows").innerHTML = list.invites.map((i) => `<tr>
+    <td>${esc(i.note) || '<span class="muted">—</span>'}${i.email ? `<br><span class="muted">${esc(i.email)}</span>` : ""}</td>
+    <td>${status(i)}</td><td>${esc(i.usedByEmail)}</td><td>${fmt(i.expiresAt)}</td>
+    <td>${status(i) === "Open" ? `<button class="small" data-revoke="${i.id}">Revoke</button>` : ""}</td></tr>`).join("");
+  document.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Revoke this invite? It can't be used afterwards.")) return;
+    await api(`/api/admin/invites/${b.dataset.revoke}/revoke`, {}); load();
+  });
+}
+$("#make").onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { note: $("#note").value || undefined, email: $("#email").value || undefined, count: Number($("#count").value), days: Number($("#days").value) };
+  const r = await api("/api/admin/invites", body);
+  if (!r.invites) { alert(r.message || "Couldn't create invites."); return; }
+  $("#created").innerHTML = `<div class="new"><b>Copy these now. Codes aren't shown again.</b>` +
+    r.invites.map((i) => `<code>${esc(i.code)}</code><span class="muted">${esc(i.link)}</span>`).join("<br>") + `</div>`;
+  $("#note").value = ""; $("#email").value = ""; load();
+};
+load();
+</script>
+</body>
+</html>

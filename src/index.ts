@@ -1,0 +1,95 @@
+import { Hono } from "hono";
+import { createAuth } from "./auth";
+import type { AppVars, Env } from "./env";
+import { activeCouple, coupleMembers } from "./lib/couple";
+import { adminEmails } from "./lib/util";
+import { admin } from "./routes/admin";
+import { requireUser } from "./routes/guards";
+import { invites } from "./routes/invites";
+
+export { CoupleRoom } from "./room";
+
+const app = new Hono<{ Bindings: Env; Variables: AppVars }>();
+
+// Security headers on every API response.
+app.use("/api/*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "same-origin");
+});
+
+// Better Auth handles everything under /api/auth.
+app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
+
+// Everything else: resolve the session once.
+app.use("/api/*", async (c, next) => {
+  const session = await createAuth(c.env).api.getSession({ headers: c.req.raw.headers });
+  c.set("user", session ? { id: session.user.id, email: session.user.email, name: session.user.name } : null);
+  await next();
+});
+
+// Reject cross-site writes. Browsers send Origin on POST; it must be our app.
+app.use("/api/*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== c.env.APP_URL) return c.json({ error: "bad_origin" }, 403);
+  }
+  await next();
+});
+
+app.get("/api/health", (c) => c.json({ ok: true }));
+
+/** Who am I, and where am I in setup? The app uses this to decide which screen to show. */
+app.get("/api/me", async (c) => {
+  const user = c.get("user");
+  if (!user) return c.json({ signedIn: false });
+  const couple = await activeCouple(c.env, user.id);
+  const members = couple ? await coupleMembers(c.env, couple.coupleId) : [];
+  const partner = members.find((m) => m.id !== user.id) ?? null;
+  return c.json({
+    signedIn: true,
+    user,
+    isAdmin: adminEmails(c.env.ADMIN_EMAILS).has(user.email.toLowerCase()),
+    couple: couple ? { id: couple.coupleId, paired: members.length === 2 } : null,
+    partner: partner ? { id: partner.id, name: partner.name, image: partner.image } : null,
+  });
+});
+
+app.route("/api", invites);
+app.route("/api/admin", admin);
+
+// ----- Couple room: live socket and history -----
+
+app.get("/api/room/ws", requireUser, async (c) => {
+  if (c.req.header("upgrade") !== "websocket") return c.json({ error: "expected_websocket" }, 426);
+  const origin = c.req.header("origin");
+  if (origin && origin !== c.env.APP_URL) return c.json({ error: "bad_origin" }, 403);
+  const user = c.get("user")!;
+  const couple = await activeCouple(c.env, user.id);
+  if (!couple) return c.json({ error: "no_couple" }, 403);
+  const stub = c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId));
+  const headers = new Headers(c.req.raw.headers);
+  headers.set("x-user-id", user.id);
+  headers.set("x-couple-id", couple.coupleId);
+  return stub.fetch(new Request(c.req.raw.url, { headers }));
+});
+
+app.get("/api/room/messages", requireUser, async (c) => {
+  const user = c.get("user")!;
+  const couple = await activeCouple(c.env, user.id);
+  if (!couple) return c.json({ error: "no_couple" }, 403);
+  const before = c.req.query("before");
+  const stub = c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId));
+  const messages = await stub.history(before ? Number(before) : null, Number(c.req.query("limit") ?? 50));
+  return c.json({ messages });
+});
+
+app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "not_found" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
+
+app.onError((err, c) => {
+  console.error("unhandled", err);
+  return c.json({ error: "server_error", message: "Something went wrong. Try again." }, 500);
+});
+
+export default app;

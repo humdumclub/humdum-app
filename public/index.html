@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1430">
+<title>Humdum</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --purple:#7B3FE4; --pink:#E83E8C; --ink:#f5f1ff; --muted:#b9b0d6; --glass:rgba(255,255,255,.08); --line:rgba(255,255,255,.14); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; }
+  body { font-family:Rubik,system-ui,sans-serif; color:var(--ink); background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(123,63,228,.45), transparent 60%),
+    radial-gradient(900px 500px at 110% 110%, rgba(232,62,140,.35), transparent 60%), #140f24;
+    display:flex; justify-content:center; padding:max(24px,env(safe-area-inset-top)) 18px 32px; }
+  main { width:100%; max-width:420px; }
+  .logo { font-weight:700; font-size:34px; letter-spacing:1px; text-align:center; margin:16px 0 28px; }
+  .hum { background:linear-gradient(90deg,#9b6bff,var(--purple)); -webkit-background-clip:text; color:transparent; }
+  .dum { background:linear-gradient(90deg,var(--pink),#ff7ab8); -webkit-background-clip:text; color:transparent; }
+  .card { background:var(--glass); border:1px solid var(--line); border-radius:24px; padding:24px; backdrop-filter:blur(18px);
+    box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  h1 { font-size:22px; margin:0 0 8px; }
+  p { color:var(--muted); line-height:1.5; margin:0 0 16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  input { width:100%; padding:14px 16px; border-radius:14px; border:1px solid var(--line); background:rgba(0,0,0,.25);
+    color:var(--ink); font:inherit; font-size:16px; outline:none; }
+  input:focus { border-color:#9b6bff; }
+  button { width:100%; margin-top:14px; padding:15px; border:0; border-radius:999px; font:inherit; font-weight:700; font-size:16px;
+    color:#fff; background:linear-gradient(90deg,var(--purple),var(--pink)); cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--ink); }
+  button:disabled { opacity:.55; }
+  .or { text-align:center; color:var(--muted); font-size:13px; margin:14px 0 0; }
+  .msg { margin-top:14px; font-size:14px; min-height:20px; }
+  .err { color:#ff9fc3; } .ok { color:#a8f0c6; }
+  .row { display:flex; gap:10px; } .row button { margin-top:10px; }
+  .chat { height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:6px 2px; margin:12px 0; }
+  .bubble { max-width:80%; padding:10px 14px; border-radius:18px; background:rgba(255,255,255,.1); word-wrap:break-word; }
+  .bubble.me { align-self:flex-end; background:linear-gradient(90deg,rgba(123,63,228,.8),rgba(232,62,140,.8)); }
+  .pill { display:inline-block; font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(255,255,255,.1); color:var(--muted); }
+  .link { word-break:break-all; font-size:13px; background:rgba(0,0,0,.25); padding:10px 12px; border-radius:12px; margin-top:10px; }
+  a { color:#c8b3ff; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo"><span class="hum">HUM</span><span class="dum">DUM</span></div>
+  <div class="card" id="view">Loading…</div>
+  <p style="text-align:center;margin-top:18px;font-size:12px">Invite-only test · 18+ · <a href="/admin" id="adminLink" class="hidden">Admin</a></p>
+</main>
+
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const view = $("#view");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  let json = {};
+  try { json = await res.json(); } catch {}
+  return { status: res.status, ...json };
+}
+
+function say(el, text, kind = "err") { el.className = "msg " + kind; el.textContent = text; }
+
+// ----- Sign-in block, reused by every screen -----
+function signInBlock(returnTo, presetEmail = "") {
+  return `
+    <button id="google">Continue with Google</button>
+    <p class="or">or get a sign-in link</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" inputmode="email" value="${esc(presetEmail)}" placeholder="you@example.com">
+    <button id="magic" class="ghost">Email me a link</button>
+    <div class="msg" id="smsg"></div>`;
+}
+function wireSignIn(returnTo) {
+  const errorURL = "/?signin_error=1";
+  $("#google").onclick = async () => {
+    const r = await api("/api/auth/sign-in/social", { provider: "google", callbackURL: returnTo, errorCallbackURL: errorURL });
+    if (r.url) location.href = r.url; else say($("#smsg"), r.message || "Google sign-in isn't set up yet.");
+  };
+  $("#magic").onclick = async () => {
+    const email = $("#email").value.trim();
+    if (!email) return say($("#smsg"), "Enter your email first.");
+    $("#magic").disabled = true;
+    const r = await api("/api/auth/sign-in/magic-link", { email, callbackURL: returnTo, errorCallbackURL: errorURL });
+    $("#magic").disabled = false;
+    if (r.status === 200) say($("#smsg"), "Check your inbox. If this email is invited, a link is on its way (it expires in 15 minutes).", "ok");
+    else say($("#smsg"), r.message || "Couldn't send the link. Try again.");
+  };
+}
+
+// ----- Screens -----
+async function screenJoin(code) {
+  view.innerHTML = `
+    <h1>You're invited</h1>
+    <p>Humdum is in a small, invite-only test. Enter the email you'll sign in with to claim your place.</p>
+    <label for="code">Invite code</label>
+    <input id="code" value="${esc(code)}" autocapitalize="characters" placeholder="HUM-XXXX-XXXX-XXXX">
+    <label for="cemail">Your email</label>
+    <input id="cemail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+    <button id="claim">Claim my place</button>
+    <div class="msg" id="cmsg"></div>`;
+  $("#claim").onclick = async () => {
+    const email = $("#cemail").value.trim();
+    const r = await api("/api/beta/claim", { code: $("#code").value, email });
+    if (!r.ok) return say($("#cmsg"), r.message || "Couldn't claim that code.");
+    view.innerHTML = `<h1>${r.status === "has_account" ? "Welcome back" : "You're in"}</h1>
+      <p>Sign in with <b>${esc(email)}</b>. If you use Google, pick that same address.</p>${signInBlock("/", email)}`;
+    wireSignIn("/");
+  };
+}
+
+async function screenPair(token, me) {
+  const info = await api(`/api/pair/${encodeURIComponent(token)}`);
+  if (!info.valid) {
+    view.innerHTML = `<h1>This invite has expired</h1><p>Partner links work once and last 7 days. Ask your partner to send a fresh one.</p>`;
+    return;
+  }
+  const who = esc(info.inviterName);
+  if (me.signedIn) {
+    view.innerHTML = `<h1>${who} is waiting for you</h1><p>Join ${who}'s space to share your canvas, chat and garden.</p>
+      <button id="accept">Join ${who}</button><div class="msg" id="amsg"></div>`;
+    $("#accept").onclick = async () => {
+      const r = await api("/api/pair/accept", { token });
+      if (r.ok) { history.replaceState(null, "", "/"); route(); } else say($("#amsg"), r.message || "Couldn't join.");
+    };
+    return;
+  }
+  view.innerHTML = `<h1>${who} invited you to Humdum</h1>
+    <p>Enter the email you'll sign in with. New here? This is your way in.</p>
+    <label for="pemail">Your email</label>
+    <input id="pemail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+    <button id="pclaim">Continue</button><div class="msg" id="pmsg"></div>`;
+  $("#pclaim").onclick = async () => {
+    const email = $("#pemail").value.trim();
+    const r = await api("/api/pair/claim", { token, email });
+    if (!r.ok) return say($("#pmsg"), r.message || "Couldn't use this invite.");
+    view.innerHTML = `<h1>Almost there</h1><p>Sign in with <b>${esc(email)}</b> to join ${who}.</p>${signInBlock(`/pair/${token}`, email)}`;
+    wireSignIn(`/pair/${token}`);
+  };
+}
+
+function screenSignedOut() {
+  const failed = new URLSearchParams(location.search).has("signin_error");
+  view.innerHTML = `<h1>Sign in</h1>
+    <p>${failed ? "That account isn't invited yet. Use the email you claimed your invite with." : "Humdum is invite-only for now. Got an invite link? Open it to get started."}</p>
+    ${signInBlock("/")}`;
+  wireSignIn("/");
+}
+
+async function screenStart(me) {
+  view.innerHTML = `<h1>Hi ${esc(me.user.name?.split(" ")[0] || "there")}</h1>
+    <p>Start your shared space, then invite your partner.</p><button id="start">Start our space</button>
+    <button class="ghost" id="out">Sign out</button><div class="msg" id="msg"></div>`;
+  $("#start").onclick = async () => { const r = await api("/api/couple", {}); r.ok ? route() : say($("#msg"), r.message || "Try again."); };
+  $("#out").onclick = signOut;
+}
+
+async function screenInvitePartner(me) {
+  view.innerHTML = `<h1>Invite your partner</h1>
+    <p>Send them a link. It works once and lasts 7 days.</p>
+    <label for="pe">Their email (optional, we'll email the link)</label>
+    <input id="pe" type="email" inputmode="email" placeholder="partner@example.com">
+    <button id="make">Create invite link</button>
+    <div id="out"></div>
+    <button class="ghost" id="refresh">They've joined? Refresh</button>
+    <button class="ghost" id="so">Sign out</button><div class="msg" id="msg"></div>`;
+  $("#make").onclick = async () => {
+    const partnerEmail = $("#pe").value.trim() || undefined;
+    const r = await api("/api/couple/invite", { partnerEmail });
+    if (!r.ok) return say($("#msg"), r.message || "Couldn't make a link.");
+    $("#out").innerHTML = `<div class="link">${esc(r.url)}</div>
+      <div class="row"><button id="share">Share</button><button class="ghost" id="copy">Copy</button></div>
+      ${r.emailed ? '<p class="msg ok">Emailed too.</p>' : ""}`;
+    $("#share").onclick = () => navigator.share ? navigator.share({ title: "Join me on Humdum", url: r.url }) : navigator.clipboard.writeText(r.url);
+    $("#copy").onclick = async () => { await navigator.clipboard.writeText(r.url); say($("#msg"), "Copied.", "ok"); };
+  };
+  $("#refresh").onclick = route;
+  $("#so").onclick = signOut;
+}
+
+function screenPaired(me) {
+  const partner = esc(me.partner.name?.split(" ")[0] || "your partner");
+  view.innerHTML = `<h1>You & ${partner}</h1>
+    <p><span class="pill" id="presence">connecting…</span></p>
+    <p style="margin:0">Test chat (the full app replaces this screen).</p>
+    <div class="chat" id="chat"></div>
+    <div class="row"><input id="text" placeholder="Say something" maxlength="4000"><button id="send" style="width:auto;padding:0 20px">Send</button></div>
+    <button class="ghost" id="so">Sign out</button>`;
+  $("#so").onclick = signOut;
+  startChat(me);
+}
+
+// ----- Chat over the couple room socket, with reconnect and resync -----
+let socket, lastSeq = 0, retry = 0;
+const seen = new Set();
+function addBubble(m, meId) {
+  if (seen.has(m.id)) return;
+  seen.add(m.id); lastSeq = Math.max(lastSeq, m.seq);
+  const div = document.createElement("div");
+  div.className = "bubble" + (m.sender === meId ? " me" : "");
+  div.textContent = m.kind === "sticker" ? `[sticker ${m.body}]` : m.body;
+  $("#chat").append(div); $("#chat").scrollTop = 1e9;
+}
+async function startChat(me) {
+  const { messages = [] } = await api("/api/room/messages?limit=50");
+  messages.reverse().forEach((m) => addBubble(m, me.user.id));
+  connect(me);
+  const send = () => {
+    const body = $("#text").value.trim();
+    if (!body || socket?.readyState !== 1) return;
+    socket.send(JSON.stringify({ t: "msg", clientId: crypto.randomUUID(), kind: "text", body }));
+    $("#text").value = "";
+  };
+  $("#send").onclick = send;
+  $("#text").onkeydown = (e) => { if (e.key === "Enter") send(); };
+}
+function connect(me) {
+  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/room/ws`);
+  socket.onopen = () => { retry = 0; socket.send(JSON.stringify({ t: "sync", afterSeq: lastSeq })); };
+  socket.onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    if (d.t === "msg") addBubble(d.m, me.user.id);
+    if (d.t === "sync") d.messages.forEach((m) => addBubble(m, me.user.id));
+    if (d.t === "hello" || d.t === "presence") {
+      const on = (d.online || []).some((id) => id === me.partner.id);
+      const p = $("#presence"); if (p) p.textContent = on ? `${me.partner.name?.split(" ")[0]} is here` : "partner offline";
+    }
+  };
+  socket.onclose = (e) => {
+    if (e.code === 4001) return route(); // unlinked
+    const p = $("#presence"); if (p) p.textContent = "reconnecting…";
+    setTimeout(() => connect(me), Math.min(15000, 500 * 2 ** retry++));
+  };
+}
+setInterval(() => socket?.readyState === 1 && socket.send('{"t":"ping"}'), 25000);
+
+async function signOut() { await api("/api/auth/sign-out", {}); location.href = "/"; }
+
+// ----- Router -----
+async function route() {
+  const me = await api("/api/me");
+  if (me.isAdmin) $("#adminLink").classList.remove("hidden");
+  const [, first, arg] = location.pathname.split("/");
+  if (first === "join" && !me.signedIn) return screenJoin(decodeURIComponent(arg || ""));
+  if (first === "pair" && arg) return screenPair(arg, me);
+  if (!me.signedIn) return screenSignedOut();
+  if (first === "join") history.replaceState(null, "", "/");
+  if (!me.couple) return screenStart(me);
+  if (!me.couple.paired) return screenInvitePartner(me);
+  return screenPaired(me);
+}
+route();
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "humdum-testapp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The test app lives at testapp.humdum.club.
+  "routes": [{ "pattern": "testapp.humdum.club", "custom_domain": true }],
+
+  // The PWA and admin page. /api/* always reaches the Worker first.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "vars": {
+    "APP_URL": "https://testapp.humdum.club",
+    "MAIL_FROM": "hello@humdum.club",
+    "MAIL_FROM_NAME": "Humdum",
+    // Comma-separated. These people can open the admin page and always may sign up.
+    "ADMIN_EMAILS": "ankitjha.90@gmail.com",
+    "BETA_INVITE_DAYS": "14",
+    "PARTNER_INVITE_DAYS": "7"
+  },
+  // Secrets (set in the Cloudflare dashboard, never in this file):
+  //   BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "humdum-testapp",
+      // Replace with the database ID shown in the Cloudflare dashboard (D1 > humdum-testapp).
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "humdum-testapp-media" }],
+
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "CoupleRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CoupleRoom"] }],
+
+  // Cloudflare Email Service. Free to verified addresses; any address on Workers Paid.
+  "send_email": [{ "name": "EMAIL" }],
+
+  "observability": { "enabled": true }
+}
