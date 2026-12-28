@@ -284,6 +284,7 @@ var IK={
  save:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11L12 15.5 16.5 11M5 20h14"/></svg>',
  undo:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4"/><path d="M4 9h9.5a5.5 5.5 0 0 1 0 11H9"/></svg>',
  del:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></svg>',
+ report:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5c4-2 7 2 12 0v9c-5 2-8-2-12 0"/></svg>',
  close:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 };
 function bt(k,label,ic,cls){return '<button class="sbb'+(cls?" "+cls:"")+'" data-sb="'+k+'"><span>'+IK[ic||k]+'</span><small>'+label+'</small></button>'}
@@ -296,6 +297,7 @@ function drawBar(){
   if(it.media&&!it.up)h+=bt("save","Save");
   if(it.type==="video")h+=bt("sound",it.sound?"Mute":"Sound",it.sound?"mute":"sound");
   if(it.type==="reminder")h+=bt("rdone",it.done?"Undo":"Done","tick");
+  if(it.by==="pt")h+=bt("report","Report");
   h+=bt("del","Remove")+bt("desel","Close","close","sbok");
   bar.className="sbbar selm";bar.innerHTML=h;
 }
@@ -330,6 +332,7 @@ function act(k){
    case "undo":removedSheet();return;
    case "save":download("/api/media/"+it.media,"humdum-"+iso(new Date(it.at))+(it.type==="video"?".mp4":".jpg"));return;
    case "edit":edit(it);return;
+   case "report":Humdum.api.report("canvas",it.id);return;
    case "sound":it.sound=!it.sound;var v=board.querySelector('.sbit[data-id="'+it.id+'"] video');if(v){v.muted=!it.sound;v.play().catch(function(){})}drawBar();return;
    case "rdone":it.done=!it.done;put(it);rerenderItem(it);drawBar();return;
    case "del":if(it.up)return;CV.del(it.id);D.items=D.items.filter(function(i){return i!==it});stage.select(null);stage.render();empty();drawBar();undoToast(it.id);return;

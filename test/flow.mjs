@@ -2,6 +2,8 @@
 // Run `npm run dev > dev.log 2>&1 &` first (with DEV_LOG_EMAIL=1 in .dev.vars),
 // then `npm test`. Emails are read from dev.log instead of being sent.
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createECDH, randomBytes } from "node:crypto";
 import WebSocket from "ws";
 
 const BASE = process.env.BASE ?? "http://localhost:8787";
@@ -228,6 +230,98 @@ check("B can't open it early", sb.inbox.some((m) => m.t === "rec.ok" && m.op ===
 const snap = await fetch(BASE + "/api/room/open", { headers: { cookie: b.cookie } }).then((x) => x.text());
 check("no list or snapshot gives it away", snap.includes(letter.id) && !snap.includes("TOP-SECRET") && !JSON.stringify(sb.inbox).includes("TOP-SECRET"));
 
+// ----- Notifications: a pretend push service stands in for Google's -----
+const pushes = [];
+let dead = false;
+const pushServer = createServer((req, res) => {
+  const parts = [];
+  req.on("data", (d) => parts.push(d));
+  req.on("end", () => {
+    if (dead) return res.writeHead(410).end();
+    pushes.push({ url: req.url, auth: req.headers.authorization, enc: req.headers["content-encoding"], body: Buffer.concat(parts) });
+    res.writeHead(201).end();
+  });
+}).listen(8799, "127.0.0.1");
+const phoneKeys = createECDH("prime256v1");
+phoneKeys.generateKeys();
+const subFor = (who) => ({ endpoint: `http://127.0.0.1:8799/${who}`, keys: { p256dh: phoneKeys.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } });
+const chat = (s, body) => s.ws.send(JSON.stringify({ t: "msg", clientId: crypto.randomUUID(), kind: "text", body }));
+r = await api("/api/push/key", { cookie: b.cookie });
+check("the notification key is a public key, and stays the same", r.json.key.length === 87 && r.json.key === (await api("/api/push/key", { cookie: a.cookie })).json.key, r.json);
+r = await api("/api/push/on", { method: "POST", cookie: b.cookie, body: { ...subFor("b"), endpoint: "https://evil.example.com/x" } });
+check("a made-up push service is refused", r.status === 400, r.json);
+await api("/api/settings", { method: "POST", cookie: b.cookie, body: { quiet: { on: false, from: "23:00", to: "07:00" } } });
+r = await api("/api/push/on", { method: "POST", cookie: b.cookie, body: { ...subFor("b"), hello: true } });
+check("turning it on sends a hello", r.json?.ok && pushes.length === 1 && pushes[0].enc === "aes128gcm" && /^vapid t=/.test(pushes[0].auth), pushes.length);
+pushes.length = 0;
+chat(sa, "while you look");
+await sleep(400);
+check("nobody looking at the app is notified", pushes.length === 0);
+sb.ws.send(JSON.stringify({ t: "away", on: true }));
+await sleep(200);
+chat(sa, "TOP-SECRET one");
+await sleep(500);
+check("off screen, B is notified", pushes.length === 1 && pushes[0].url === "/b", pushes.length);
+check("the words are nowhere in it", !pushes[0]?.body.includes("TOP-SECRET"));
+chat(sa, "two");
+chat(sa, "three");
+await sleep(400);
+check("a burst of messages is one buzz", pushes.length === 1, pushes.length);
+sa.ws.send(JSON.stringify({ t: "rec.do", op: "p1", app: "letter", id: crypto.randomUUID(), act: "put", data: { when: "x", text: "y", color: "sky", unlockAt: 0 } }));
+await sleep(400);
+check("a letter is a different buzz", pushes.length === 2, pushes.length);
+sb.ws.send(JSON.stringify({ t: "away", on: false }));
+sb.ws.send(JSON.stringify({ t: "away", on: true }));
+await sleep(150);
+const allDay = { on: true, from: "00:00", to: "23:59" };
+await api("/api/settings", { method: "POST", cookie: b.cookie, body: { quiet: allDay } });
+chat(sa, "shh");
+await sleep(400);
+check("quiet hours hold it back", pushes.length === 2, pushes.length);
+await api("/api/settings", { method: "POST", cookie: b.cookie, body: { quiet: { ...allDay, on: false } } });
+dead = true;
+chat(sa, "to a phone that's gone");
+await sleep(400);
+dead = false;
+sa.ws.send(JSON.stringify({ t: "rec.do", op: "p2", app: "letter", id: crypto.randomUUID(), act: "put", data: { when: "x", text: "y", color: "sky", unlockAt: 0 } }));
+await sleep(400);
+check("a phone that's gone is forgotten", pushes.length === 2, pushes.length);
+// The clock: something due in this very minute rings by itself.
+await api("/api/push/on", { method: "POST", cookie: b.cookie, body: subFor("b") });
+sb.ws.send(JSON.stringify({ t: "away", on: true }));
+const ist = new Date(Date.now() + 5.5 * 36e5 + 60e3).toISOString();
+const wait = 60e3 - (Date.now() % 60e3);
+sa.ws.send(JSON.stringify({ t: "rec.do", op: "p3", app: "task", id: crypto.randomUUID(), act: "put", data: { t: "Bins", cat: "Home", date: ist.slice(0, 10), time: ist.slice(11, 16), who: "us", days: [] } }));
+await sleep(500);
+const before = pushes.length;
+await sleep(wait + 2500);
+check("a task rings at its time", pushes.length === before + 1, [before, pushes.length]);
+
+// ----- Reporting -----
+const bMsg = (await api("/api/room/open", { cookie: a.cookie })).json.messages.find((m) => m.sender !== undefined && m.body === "three");
+r = await api("/api/report", { method: "POST", cookie: b.cookie, body: { kind: "message", id: bMsg.id, reason: "harass", note: "please look" } });
+check("B reports a message", r.json?.ok, r.json);
+r = await api("/api/report", { method: "POST", cookie: b.cookie, body: { kind: "letter", id: letter.id, reason: "other" } });
+check("a sealed letter can't be opened by reporting it", r.status === 404, r.json);
+const photoItem = (await api("/api/room/open", { cookie: b.cookie })).json.canvas.items.find((i) => i.media);
+r = await api("/api/report", { method: "POST", cookie: b.cookie, body: { kind: "canvas", id: photoItem.id, reason: "intimate" } });
+check("B reports a photo", r.json?.ok, r.json);
+check("the admin email says nothing about it", !/please look|three/.test(readFileSync(LOG, "utf8").split("Humdum: a new report").at(-1)));
+check("others can't read reports", (await api("/api/admin/reports", { cookie: b.cookie })).status === 403);
+r = await api("/api/admin/reports", { cookie: admin.cookie });
+const mineR = r.json.reports.filter((x) => x.fromEmail === B);
+check("the admin sees what was reported, by and about whom", mineR.length === 2 && mineR.some((x) => x.content.includes("three") && x.aboutEmail === A), mineR);
+const pr = mineR.find((x) => x.hasMedia);
+check("with a copy of the photo", (await fetch(`${BASE}/api/admin/reports/${pr?.id}/media`, { headers: { cookie: admin.cookie } })).status === 200);
+r = await api(`/api/admin/reports/${pr.id}/close`, { method: "POST", cookie: admin.cookie, body: {} });
+check("and closes it", r.json?.ok);
+
+// ----- The nightly job -----
+r = await api("/api/admin/nightly", { method: "POST", cookie: admin.cookie, body: {} });
+const usage = (await api("/api/admin/usage", { cookie: admin.cookie })).json;
+check("the nightly job copies the database and measures use", usage.usage?.bars.length === 4 && usage.usage.bars[0].used > 0 && Boolean(usage.lastCopy), usage);
+check("nothing in it failed", !/nightly .* failed/.test(readFileSync(LOG, "utf8")));
+
 // A signed-out or uncoupled person can't open a room.
 let refused = false;
 try {
@@ -249,6 +343,33 @@ r = await api("/api/room/messages", { cookie: b.cookie });
 check("B loses the photos too", (await fetch(`${BASE}/api/media/${mid}`, { headers: { cookie: b.cookie } })).status === 403);
 check("B loses access to the old room", r.status === 403, r.json);
 
+
+// ----- After the unlink: your own things, and being forgotten -----
+r = await api("/api/me", { cookie: b.cookie });
+const shut = r.json.closed;
+check("B is told how long they can save their things", shut && shut.until > Date.now() + 29 * 864e5, r.json);
+r = await api(`/api/mine/${shut.coupleId}`, { cookie: a.cookie });
+const mineA = JSON.stringify(r.json);
+check("A can take their own things", r.status === 200 && mineA.includes("TOP-SECRET one") && r.json.media.some((m) => m.id === mid), r.status);
+check("with the photo", (await fetch(`${BASE}/api/mine/${shut.coupleId}/${mid}`, { headers: { cookie: a.cookie } })).status === 200);
+const mineB = JSON.stringify((await api(`/api/mine/${shut.coupleId}`, { cookie: b.cookie })).json);
+check("B's copy has none of A's", !mineB.includes("TOP-SECRET") && !mineB.includes(mid), mineB.slice(0, 300));
+check("nor A's photo", (await fetch(`${BASE}/api/mine/${shut.coupleId}/${mid}`, { headers: { cookie: b.cookie } })).status === 404);
+check("a stranger gets nothing", (await api(`/api/mine/${shut.coupleId}`, { cookie: admin.cookie })).status === 404);
+check("deleting needs the word", (await api("/api/me/delete", { method: "POST", cookie: a.cookie, body: {} })).status === 400);
+r = await api("/api/me/delete", { method: "POST", cookie: a.cookie, body: { confirm: "DELETE" } });
+check("A deletes their account", r.json?.ok, r.json);
+check("A is signed out", (await api("/api/me", { cookie: a.cookie })).json.signedIn === false);
+check("A's email can't get back in without an invite", (await signIn(A)).noEmail === true);
+r = await api(`/api/mine/${shut.coupleId}`, { cookie: b.cookie });
+check("B can still save their own things", r.status === 200, r.json);
+r = await api("/api/admin/reports", { cookie: admin.cookie });
+check("the report stays, without A's email", r.json.reports.some((x) => x.fromEmail === B && x.aboutEmail === null && x.content.includes("three")));
+r = await api("/api/me/delete", { method: "POST", cookie: b.cookie, body: { confirm: "DELETE" } });
+check("B deletes theirs too", r.json?.ok, r.json);
+check("an unlinked couple can't be restored", (await api("/api/admin/restore", { method: "POST", cookie: admin.cookie, body: { confirm: "RESTORE", email: B, at: Date.now() - 1000 } })).status === 404);
+
+pushServer.close();
 sa.ws.close();
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);

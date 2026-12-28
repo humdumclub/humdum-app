@@ -47,5 +47,8 @@
   // Cloudflare Email Service. Free to verified addresses; any address on Workers Paid.
   "send_email": [{ "name": "EMAIL" }],
 
+  // 3 am in India: spare copy of the database, tidy-up, usage check (src/nightly.ts).
+  "triggers": { "crons": ["30 21 * * *"] },
+
   "observability": { "enabled": true }
 }

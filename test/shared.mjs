@@ -172,7 +172,7 @@ check("solved: note for one, result for the other", see("ann", "jig", "jigsaw001
 now += 60 * D + 1; s.due(now);
 check("a puzzle leaves with its photo", !see("ann", "jig", "jigsaw001") && canvas.due(now).files.includes("photojig1"));
 for (const evil of [{}, { app: "task" }, { app: "__proto__", id: "x", act: "put" }, { app: "garden", id: "g", act: "tend", data: { do: "plant", slot: "L4", k: "constructor", col: 0 } }, { app: "constructor", id: "abcdefgh", act: "put", data: {} }]) if (!s.apply("ann", evil).error) check("nonsense is refused", false, evil);
-s.wipe(); check("a wiped room holds nothing", s.all("ann").recs.length === 0);
+
 
 // The phone's copy of the rules is the one the server uses.
 const built = await build({ entryPoints: ["src/rules.ts"], bundle: true, minify: true, format: "iife", globalName: "HumRules", target: "es2020", write: false });

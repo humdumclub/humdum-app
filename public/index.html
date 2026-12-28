@@ -34,6 +34,7 @@
   .adult input { width:22px; height:22px; accent-color:#7C3AED; margin:0; }
   .foot { text-align:center; margin-top:18px; font-size:13px; color:var(--mute); } a { color:var(--accent-t); }
   .hidden { display:none; }
+  .btn[disabled] { opacity:.45; } .plain { width:100%; text-align:center; padding:8px; font-size:14px; color:var(--mute); text-decoration:underline; text-underline-offset:3px; }
 </style>
 </head>
 <body>
@@ -48,6 +49,8 @@
   (function(){var h=new Date().getHours(),d=document.documentElement,o={};try{o=JSON.parse(localStorage.getItem("humdum-app-1"))||{}}catch(e){}
     if(o.theme==="dusk"||(o.theme!=="dawn"&&(h>=19||h<6))){d.setAttribute("data-mode","dusk")}})();
 </script>
+<script src="/app/questions.js"></script>
+<script src="/app/care.js"></script>
 <script type="module">
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -149,6 +152,10 @@ async function screenPair(token, me) {
 
 function screenSignedOut() {
   const failed = new URLSearchParams(location.search).has("signin_error");
+  if (new URLSearchParams(location.search).has("deleted")) {
+    view.innerHTML = `<h1>Your account is deleted</h1><p>Everything you added is gone. Thank you for trying Humdum.</p>`;
+    return;
+  }
   view.innerHTML = `<h1>Sign in</h1>
     <p>${failed ? "That account isn't invited yet. Use the email you claimed your invite with." : "Humdum is invite-only for now. Got an invite link? Open it to get started."}</p>
     ${signInBlock("/")}`;
@@ -185,9 +192,33 @@ function screenAbout(me, then) {
 async function screenStart(me) {
   view.innerHTML = `<h1>Hi ${esc(firstName(me) || "there")}</h1>
     <p>Start your shared space, then invite your partner.</p><button class="btn" id="start">Start our space</button>
-    <button class="btn ghost" id="out">Sign out</button><div class="msg" id="msg"></div>`;
+    ${me.closed ? `<button class="btn ghost" id="keep">Save my things (until ${new Date(me.closed.until).toLocaleDateString("en-IN", { day: "numeric", month: "long" })})</button>` : ""}
+    <button class="btn ghost" id="out">Sign out</button><div class="msg" id="msg"></div>
+    <button class="plain" id="del">Delete my account</button>`;
+  if (me.closed) $("#keep").onclick = async () => {
+    const b = $("#keep"), was = b.textContent;
+    b.disabled = true; b.textContent = "Getting your things…";
+    try { await HumKeep.save(me.closed.coupleId, (i, n) => { if (n) b.textContent = `Photos and videos: ${i} of ${n}`; }); say($("#msg"), "Saved to your downloads.", "ok"); }
+    catch { say($("#msg"), "That didn't work. Try again."); }
+    b.disabled = false; b.textContent = was;
+  };
+  $("#del").onclick = () => screenDelete(me);
   $("#start").onclick = async () => { const r = await api("/api/couple", {}); r.ok ? route() : say($("#msg"), r.message || "Try again."); };
   $("#out").onclick = signOut;
+}
+
+function screenDelete(me) {
+  view.innerHTML = `<h1>Delete my account</h1>
+    <p>This erases your account and everything you added. It can't be undone.</p>
+    <input class="input" id="dw" autocapitalize="characters" autocomplete="off" placeholder="Type DELETE" aria-label="Type DELETE to confirm">
+    <button class="btn" id="dgo" disabled>Delete everything</button>
+    <button class="btn ghost" id="dback">Back</button><div class="msg" id="msg"></div>`;
+  $("#dw").oninput = () => { $("#dgo").disabled = $("#dw").value.trim().toUpperCase() !== "DELETE"; };
+  $("#dback").onclick = route;
+  $("#dgo").onclick = async () => {
+    $("#dgo").disabled = true;
+    try { await HumDelete(); location.replace("/?deleted=1"); } catch { $("#dgo").disabled = false; say($("#msg"), "That didn't work. Try again."); }
+  };
 }
 
 async function screenInvitePartner(me) {
@@ -197,7 +228,8 @@ async function screenInvitePartner(me) {
     <input class="input" id="pe" type="email" inputmode="email" placeholder="partner@example.com">
     <button class="btn" id="make">Create invite link</button>
     <div id="out"></div>
-    <button class="btn ghost" id="so">Sign out</button><div class="msg" id="msg"></div>`;
+    <button class="btn ghost" id="so">Sign out</button><div class="msg" id="msg"></div>
+    <button class="plain" id="del">Delete my account</button>`;
   $("#make").onclick = async () => {
     const partnerEmail = $("#pe").value.trim() || undefined;
     const r = await api("/api/couple/invite", { partnerEmail });
@@ -208,6 +240,7 @@ async function screenInvitePartner(me) {
     $("#share").onclick = () => navigator.share ? navigator.share({ title: "Join me on Humdum", url: r.url }) : navigator.clipboard.writeText(r.url);
     $("#copy").onclick = async () => { await navigator.clipboard.writeText(r.url); say($("#msg"), "Copied.", "ok"); };
   };
+  $("#del").onclick = () => { clearInterval(wait); screenDelete(me); };
   const wait = setInterval(async () => {
     if (document.hidden) return;
     const m = await api("/api/me").catch(() => ({}));
@@ -217,8 +250,9 @@ async function screenInvitePartner(me) {
 }
 
 async function signOut() {
+  await HumPush.off().catch(() => {});
   await api("/api/auth/sign-out", {});
-  try { Object.keys(localStorage).forEach((k) => { if (/^(humdum|nightschool)/.test(k)) localStorage.removeItem(k); }); } catch {}
+  HumWipe();
   location.href = "/";
 }
 

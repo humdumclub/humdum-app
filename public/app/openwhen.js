@@ -156,7 +156,7 @@ function mount(root,api){
    (l.img?'<figure><img src="'+esc(l.img)+'" alt="Photo from '+esc(nm(l.from))+'"></figure>':"")+
    (u?'<a class="lk" href="'+esc(u.href)+'" target="_blank" rel="noopener">'+SV.link+"<span><b>"+esc(u.hostname.replace(/^www\./,""))+"</b><small>"+esc(u.href)+"</small></span></a>":"")+
    '<p class="sg">— '+esc(nm(l.from))+'</p><p class="dt">Written '+esc(fmt(l.created))+"</p></article>"+
-   '<div class="owpa">'+(mine?(s!=="opened"?'<button class="btn ghost" data-k="unsend" data-id="'+esc(l.id)+'">Take it back</button>':""):'<button class="btn" data-k="reply">Write back</button>')+'</div>';
+   '<div class="owpa">'+(mine?(s!=="opened"?'<button class="btn ghost" data-k="unsend" data-id="'+esc(l.id)+'">Take it back</button>':""):'<button class="btn" data-k="reply">Write back</button><button class="btn ghost" data-k="report" data-id="'+esc(l.id)+'">Report</button>')+'</div>';
   $("owpv").classList.add("on");$("owpv").scrollTop=0}
 
 
@@ -172,6 +172,7 @@ function mount(root,api){
   else if(k==="send")send();
   else if(k==="stx"){if(!busy){$("owst").classList.remove("on");cur=null}}
   else if(k==="pvx")$("owpv").classList.remove("on");
+  else if(k==="report")Humdum.api.report("letter",b.getAttribute("data-id"));
   else if(k==="reply"){$("owpv").classList.remove("on");newDraft();view="compose";render()}
   else if(k==="unsend"){R0.del("letter",b.getAttribute("data-id"));$("owpv").classList.remove("on");A.toast("Taken back.")}}
  R.addEventListener("click",act);host.addEventListener("click",act);

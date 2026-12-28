@@ -95,7 +95,11 @@ function setReact(id,who,k){var m=BY[id];if(!m)return null;m.re=m.re||{};if(k)m.
 function onData(d){
   lastHeard=Date.now();
   switch(d.t){
-    case "hello":case "presence":online=d.online||[];call("presence",online.indexOf(pt)>-1);return;
+    case "hello":
+      /* the room was put back to an earlier moment: start again from what it has */
+      if(d.lastSeq<cursor){location.reload();return}
+      if(document.hidden)send({t:"away",on:true}); /* falls through */
+    case "presence":online=d.online||[];call("presence",online.indexOf(pt)>-1);return;
     case "msg":{var o=take(d.m);if(o){sort();call("message",o)}return}
     case "sync":{
       var fresh=d.messages.map(take).filter(Boolean);if(d.messages.length)cursor=Math.max(cursor,d.messages[d.messages.length-1].seq);
@@ -169,8 +173,8 @@ function drop(){var s=ws;ws=null;clearInterval(beat);if(s){s.onclose=s.onmessage
 
 document.addEventListener("visibilitychange",function(){
   if(!me)return;clearTimeout(hideTimer);
-  if(document.hidden){hideTimer=setTimeout(function(){if(document.hidden&&wantOpen){wantOpen=false;clearTimeout(timer);clearInterval(beat);var s=ws;ws=null;if(s){s.onclose=null;s.close(1000,"away")}}},20e3);return}
-  wantOpen=true;if(ws&&ws.readyState===1&&Date.now()-lastHeard>30e3)drop();else connect();
+  if(document.hidden){send({t:"away",on:true});hideTimer=setTimeout(function(){if(document.hidden&&wantOpen){wantOpen=false;clearTimeout(timer);clearInterval(beat);var s=ws;ws=null;if(s){s.onclose=null;s.close(1000,"away")}}},20e3);return}
+  wantOpen=true;if(ws&&ws.readyState===1&&Date.now()-lastHeard>30e3)drop();else if(!send({t:"away",on:false}))connect();
   call("awake");
 });
 addEventListener("online",function(){if(me&&wantOpen){tries=0;if(!ws)connect()}});

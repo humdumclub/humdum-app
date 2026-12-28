@@ -7,7 +7,7 @@
     "db:migrate:local": "wrangler d1 migrations apply humdum-testapp --local",
     "db:migrate:remote": "wrangler d1 migrations apply humdum-testapp --remote",
     "deploy": "wrangler d1 migrations apply humdum-testapp --remote && wrangler deploy",
-    "test": "node test/canvas.mjs && node test/shared.mjs && node test/flow.mjs",
+    "test": "node test/canvas.mjs && node test/shared.mjs && node test/care.mjs && node test/flow.mjs",
     "auth:schema": "node scripts/gen-auth-schema.mjs > migrations/0001_auth.sql",
     "build:rules": "esbuild src/rules.ts --bundle --minify --format=iife --global-name=HumRules --target=es2020 --outfile=public/app/rules.js",
     "build:video": "esbuild client/video.ts --bundle --minify --format=esm --target=es2022 --outfile=public/app/video.js"

@@ -15,7 +15,9 @@ Cloudflare Workers + Better Auth (Google and email magic link) on D1 + one Durab
 
 - Shared canvas, calendar, Date and Travel Plans, and the shared activities (letters, question rounds, jar, compliments, balcony, maze, puzzles).
 
-Not built yet: push, quiet hours, delete my data, taking your own items after an unlink, reporting, backups, usage alerts. Desire Deck and Boundary Builder show as "Soon".
+- Notifications with quiet hours, saving your own things, unlinking, deleting an account, reporting, a nightly spare copy and usage alerts.
+
+Desire Deck and Boundary Builder show as "Soon".
 
 ## One-time Cloudflare setup (AJ)
 
@@ -86,6 +88,16 @@ Everything shared besides the chat and the canvas is a record in the couple's ro
 - `src/rules.ts`: balcony growth and the maze, used by the room and the phone alike. After changing it, run `npm run build:rules` and commit `public/app/rules.js`
 - On the phone: `HumRoom.data` in `room.js`. `put`, `del` and `undo` show at once and are resent after a gap; `ask` waits for the room's answer
 - `test/shared.mjs`: the rules, the secrets and the clock, run on SQLite with a pretend "now"
+
+## Looking after people
+
+- `src/care.ts`: which events notify the partner, quiet hours, timed reminders, own things, forgetting a person. Pure functions, tested in `test/care.mjs`
+- `src/push.ts`: web push. The signing key makes itself on first use and lives in D1 (`server_key`). A notification says who and what kind of thing, never the words
+- `public/sw.js`: shows notifications and nothing else. It never caches pages
+- `src/routes/care.ts`: phones, `/api/mine/...` (own things, up to 30 days after an unlink), `/api/me/delete`, `/api/report`
+- `src/nightly.ts`: 3 am IST. Spare copy of D1 in R2 under `b/` (14 days, without sessions, tokens or keys), tidy-up, usage check. Emails the admin only when something needs a look
+- Restoring one couple: `/admin`, using Cloudflare's 30-day history for that room. It can be undone. It is refused if someone deleted their data since then
+- Restoring D1: `npx wrangler d1 time-travel restore humdum-testapp --timestamp=...` (7 days on the free plan)
 
 ## Canvas and media
 

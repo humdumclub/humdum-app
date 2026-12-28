@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/fonts/fonts.css">
 <style>
   :root { --purple:#7B3FE4; --pink:#E83E8C; --ink:#f5f1ff; --muted:#b9b0d6; --line:rgba(255,255,255,.14); }
-  * { box-sizing:border-box; }
+  * { box-sizing:border-box; } form > div, .stat { min-width:0; }
   body { margin:0; font-family:Rubik,system-ui,sans-serif; color:var(--ink); background:#140f24; padding:20px 16px 40px; }
   main { max-width:760px; margin:0 auto; }
   h1 { font-size:22px; } h2 { font-size:17px; margin:28px 0 10px; }
@@ -22,11 +22,14 @@
     background:linear-gradient(90deg,var(--purple),var(--pink)); cursor:pointer; }
   button.small { padding:6px 10px; font-size:12px; background:transparent; border:1px solid var(--line); }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-weight:500; }
+  th, td { overflow-wrap:anywhere; text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; } td:nth-child(2), td:nth-child(4), td:nth-child(5) { white-space:nowrap; } button.small { white-space:nowrap; }
   .new { background:rgba(123,63,228,.18); border:1px solid rgba(155,107,255,.5); border-radius:14px; padding:12px; margin-top:12px; }
   .new code { display:block; font-size:15px; margin:4px 0; user-select:all; }
   .muted { color:var(--muted); } a { color:#c8b3ff; }
+  .rep { border:1px solid var(--line); border-radius:12px; padding:12px; margin:0 0 10px; font-size:14px; overflow-wrap:anywhere; } .rep.done { opacity:.55; }
+  .rep p { margin:6px 0; } .rep details { margin:6px 0; } .rep pre { white-space:pre-wrap; font:inherit; margin:6px 0; } .rep img, .rep video { max-width:100%; max-height:320px; }
+  .bar { margin:0 0 12px; font-size:13px; } .bar i { display:block; height:8px; border-radius:4px; background:rgba(255,255,255,.1); margin-top:5px; overflow:hidden; } .bar b { display:block; height:100%; background:linear-gradient(90deg,var(--purple),var(--pink)); }
   @media (max-width:600px) { form { grid-template-columns:1fr 1fr; } .stats { grid-template-columns:1fr 1fr; } }
 </style>
 </head>
@@ -49,6 +52,21 @@
 
     <h2>All invites</h2>
     <table><thead><tr><th>Note</th><th>Status</th><th>Used by</th><th>Expires</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    <h2>Reports</h2>
+    <div id="reports"></div>
+
+    <h2>Usage</h2>
+    <div id="usage"></div>
+    <button class="small" id="night">Run the nightly check now</button>
+
+    <h2>Put a couple's space back</h2>
+    <form id="restore">
+      <div><label>Email of either partner</label><input id="remail" type="email" required></div>
+      <div><label>Back to (last 30 days)</label><input id="rat" type="datetime-local" required></div>
+      <button style="grid-column:1/-1">Restore</button>
+    </form>
+    <div id="restored"></div>
+
     <p class="muted" style="margin-top:20px"><a href="/">Back to the app</a></p>
   </div>
 </main>
@@ -82,6 +100,35 @@ async function load() {
     await api(`/api/admin/invites/${b.dataset.revoke}/revoke`, {}); load();
   });
 }
+const WHY = { unsafe: "Feels unsafe", harass: "Threats or harassment", intimate: "Intimate image without consent", other: "Something else", bug: "Something is broken" };
+const size = (n) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + " GB" : n >= 2 ** 20 ? (n / 2 ** 20).toFixed(1) + " MB" : Math.round(n / 1024) + " KB";
+async function loadCare() {
+  const [r, u] = await Promise.all([api("/api/admin/reports"), api("/api/admin/usage")]);
+  if (!r.reports) return;
+  $("#reports").innerHTML = r.reports.map((x) => `<div class="rep${x.closedAt ? " done" : ""}"><b>${esc(WHY[x.reason] || x.reason)}</b> <span class="muted">· ${esc(x.kind)} · ${fmt(x.createdAt)}${x.closedAt ? " · closed" : ""}</span>
+    <p class="muted">From ${esc(x.fromEmail || "a deleted account")}${x.aboutEmail ? `, about ${esc(x.aboutEmail)}` : ""}</p>${x.note ? `<p>${esc(x.note)}</p>` : ""}
+    ${x.content ? `<details data-m="${x.hasMedia ? x.id : ""}"><summary>Show what was reported</summary><pre>${esc(JSON.stringify(JSON.parse(x.content), null, 1))}</pre></details>` : ""}
+    ${x.closedAt ? "" : `<button class="small" data-close="${x.id}">Close</button>`}</div>`).join("") || '<p class="muted">None.</p>';
+  document.querySelectorAll("[data-close]").forEach((b) => b.onclick = async () => { await api(`/api/admin/reports/${b.dataset.close}/close`, {}); loadCare(); });
+  document.querySelectorAll("details[data-m]").forEach((d) => d.ontoggle = async () => {
+    if (!d.open || !d.dataset.m || d.dataset.got) return; d.dataset.got = 1;
+    const blob = await (await fetch(`/api/admin/reports/${d.dataset.m}/media`)).blob(), v = document.createElement(blob.type.startsWith("video") ? "video" : "img");
+    v.src = URL.createObjectURL(blob); v.controls = true; d.append(v);
+  });
+  $("#usage").innerHTML = (u.usage ? u.usage.bars.map((b) => { const f = b.unit === "bytes" ? size : (n) => n.toLocaleString("en-IN"), p = Math.min(100, b.used / b.of * 100);
+    return `<div class="bar">${esc(b.name)}: ${f(b.used)} of ${f(b.of)}<i><b style="width:${p}%"></b></i></div>`; }).join("") : '<p class="muted">Not measured yet. It runs every night at 3 am.</p>') +
+    `<p class="muted">Last spare copy of the accounts database: ${esc(u.lastCopy || "none yet")}</p>`;
+}
+$("#night").onclick = async () => { $("#night").disabled = true; await api("/api/admin/nightly", {}); $("#night").disabled = false; loadCare(); };
+async function restore(body, what) {
+  if (!confirm(what)) return;
+  const r = await api("/api/admin/restore", { confirm: "RESTORE", ...body });
+  if (!r.ok) { alert(r.message || "That didn't work."); return; }
+  $("#restored").innerHTML = `<div class="new">Done. Both phones reload by themselves. <button class="small" id="rundo">Undo this restore</button></div>`;
+  $("#rundo").onclick = () => restore({ email: body.email, undo: r.undoId }, "Undo the restore?");
+}
+$("#restore").onsubmit = (e) => { e.preventDefault(); const at = new Date($("#rat").value);
+  restore({ email: $("#remail").value, at: at.getTime() }, `Put this couple's space back to ${at.toLocaleString("en-IN")}? Everything they did since then disappears. You can undo it.`); };
 $("#make").onsubmit = async (e) => {
   e.preventDefault();
   const body = { note: $("#note").value || undefined, email: $("#email").value || undefined, count: Number($("#count").value), days: Number($("#days").value) };
@@ -91,7 +138,7 @@ $("#make").onsubmit = async (e) => {
     r.invites.map((i) => `<code>${esc(i.code)}</code><span class="muted">${esc(i.link)}</span>`).join("<br>") + `</div>`;
   $("#note").value = ""; $("#email").value = ""; load();
 };
-load();
+load().then(() => { if (!$("#app").hidden) loadCare(); });
 </script>
 </body>
 </html>

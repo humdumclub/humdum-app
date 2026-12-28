@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppVars, Env } from "../env";
 import { DAY_MS, isEmail, newBetaCode, newId, normaliseEmail, sha256 } from "../lib/util";
+import { nightly } from "../nightly";
 import { requireAdmin } from "./guards";
 
 export const admin = new Hono<{ Bindings: Env; Variables: AppVars }>();
@@ -74,4 +75,73 @@ admin.get("/overview", async (c) => {
     pairedCouples: paired.results[0]?.n ?? 0,
     openInvites: invitesOpen.results[0]?.n ?? 0,
   });
+});
+
+// ----- Reports -----
+
+admin.get("/reports", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `select r.id, r.kind, r.reason, r.note, r.content, r.media is not null as hasMedia, r.created_at as createdAt, r.closed_at as closedAt,
+            a.email as fromEmail, b.email as aboutEmail
+       from report r left join "user" a on a.id = r.reporter_id left join "user" b on b.id = r.about_id
+      order by r.closed_at is not null, r.reason <> 'unsafe', r.created_at desc limit 200`,
+  ).all();
+  return c.json({ reports: results });
+});
+
+admin.post("/reports/:id/close", async (c) => {
+  const res = await c.env.DB.prepare("update report set closed_at = ? where id = ? and closed_at is null").bind(Date.now(), c.req.param("id")).run();
+  return c.json({ ok: res.meta.changes === 1 });
+});
+
+admin.get("/reports/:id/media", async (c) => {
+  const row = await c.env.DB.prepare("select media from report where id = ?").bind(c.req.param("id")).first<{ media: string | null }>();
+  const obj = row?.media ? await c.env.MEDIA.get(row.media) : null;
+  if (!obj) return c.json({ error: "not_found" }, 404);
+  return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+});
+
+// ----- Usage and recovery -----
+
+admin.get("/usage", async (c) => {
+  const row = await c.env.DB.prepare("select value from server_key where name = 'usage'").first<{ value: string }>();
+  const { objects } = await c.env.MEDIA.list({ prefix: "b/" });
+  return c.json({ usage: row ? JSON.parse(row.value) : null, lastCopy: objects.at(-1)?.key.slice(2, 12) ?? null });
+});
+
+/** Run the nightly job now. */
+admin.post("/nightly", async (c) => {
+  await nightly(c.env);
+  return c.json({ ok: true });
+});
+
+/** Put one couple's space back to an earlier moment, or undo that. */
+admin.post("/restore", async (c) => {
+  const body = z
+    .object({ confirm: z.literal("RESTORE"), email: z.string().max(254).transform(normaliseEmail), at: z.number().int().optional(), undo: z.string().max(64).optional() })
+    .refine((b) => (b.at == null) !== (b.undo == null))
+    .safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "invalid_input", message: "Fill in the email and the time." }, 400);
+  const { email, at, undo } = body.data;
+  if (at != null && (at > Date.now() || at < Date.now() - 30 * DAY_MS)) return c.json({ error: "invalid_input", message: "Pick a time in the last 30 days." }, 400);
+  const couple = await c.env.DB.prepare(
+    `select m.couple_id as id from couple_member m join "user" u on u.id = m.user_id where u.email = ? and m.left_at is null`,
+  ).bind(email).first<{ id: string }>();
+  if (!couple) return c.json({ error: "not_found", message: "No linked couple has that email." }, 404);
+  let to: number | string = at ?? 0;
+  if (undo) {
+    const row = await c.env.DB.prepare("select detail from admin_log where id = ?").bind(undo).first<{ detail: string }>();
+    const was = row ? (JSON.parse(row.detail) as { couple: string; undo: string }) : null;
+    if (!was || was.couple !== couple.id) return c.json({ error: "not_found" }, 404);
+    to = was.undo;
+  }
+  const r = await c.env.ROOM.get(c.env.ROOM.idFromName(couple.id)).rewind(to);
+  if (r.error || !r.undo) {
+    return c.json({ error: r.error, message: r.error === "forgotten" ? "Someone deleted their data since then, so this can't go back." : "Cloudflare didn't allow that restore. Nothing changed." }, 409);
+  }
+  const id = newId();
+  await c.env.DB.prepare("insert into admin_log (id, admin_id, what, detail, created_at) values (?, ?, 'restore', ?, ?)")
+    .bind(id, c.get("user")!.id, JSON.stringify({ couple: couple.id, to, undo: r.undo }), Date.now())
+    .run();
+  return c.json({ ok: true, undoId: id });
 });

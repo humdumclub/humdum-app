@@ -601,8 +601,4 @@ export class Shared {
   nextDue(): number | null {
     return this.sql.exec<{ at: number | null }>(`select min(deleted_at) + ${UNDO_FOR} as at from rec where deleted_at is not null`).one().at;
   }
-
-  wipe() {
-    this.sql.exec("delete from rec");
-  }
 }

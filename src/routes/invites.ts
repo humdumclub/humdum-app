@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppVars, Env } from "../env";
 import { sendPartnerInviteEmail } from "../email";
-import { activeCouple, coupleMembers } from "../lib/couple";
+import { activeCouple, coupleMembers, unlink } from "../lib/couple";
 import { DAY_MS, isEmail, newId, newToken, normaliseBetaCode, normaliseEmail, sha256 } from "../lib/util";
 import { requireUser } from "./guards";
 
@@ -203,11 +203,7 @@ invites.post("/pair/accept", requireUser, async (c) => {
   return c.json({ ok: true, coupleId: consumed.coupleId });
 });
 
-/**
- * Unlink. Both people leave; the couple is marked unlinked. Each person's own
- * items stay theirs; shared canvas items are archived for 30 days (handled by
- * the room and the cleanup job).
- */
+/** Unlink. The shared space closes for both at once and is erased 30 days later. */
 invites.post("/couple/unlink", requireUser, async (c) => {
   const user = c.get("user")!;
   const body = z.object({ confirm: z.literal("UNLINK") }).safeParse(await c.req.json().catch(() => null));
@@ -215,13 +211,6 @@ invites.post("/couple/unlink", requireUser, async (c) => {
 
   const couple = await activeCouple(c.env, user.id);
   if (!couple) return c.json({ error: "no_couple" }, 400);
-  const now = Date.now();
-  await c.env.DB.batch([
-    c.env.DB.prepare("update couple_member set left_at = ? where couple_id = ? and left_at is null").bind(now, couple.coupleId),
-    c.env.DB.prepare("update couple set status = 'unlinked', unlinked_at = ? where id = ?").bind(now, couple.coupleId),
-    c.env.DB.prepare("update partner_invite set revoked_at = ? where couple_id = ? and consumed_at is null and revoked_at is null").bind(now, couple.coupleId),
-  ]);
-  // Tell the room so open sockets close right away.
-  await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).archive();
+  await unlink(c.env, couple.coupleId);
   return c.json({ ok: true });
 });

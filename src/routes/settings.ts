@@ -12,6 +12,7 @@ const sticker = z.string().regex(/^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,32})?$/i);
 
 // `owned` is only what the person has switched on during the free test. Before
 // payments go live, ownership must come from verified purchases instead.
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const settingsSchema = z
   .object({
     theme: z.enum(["auto", "dawn", "dusk"]),
@@ -19,6 +20,7 @@ const settingsSchema = z
     hand: z.enum(["l", "r"]),
     owned: z.object({ packs: z.array(id).max(60), themes: z.array(id).max(60) }).strict(),
     favs: z.array(sticker).max(200),
+    quiet: z.object({ on: z.boolean(), from: time, to: time }).strict(),
   })
   .partial()
   .strict();

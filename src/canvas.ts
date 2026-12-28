@@ -243,11 +243,4 @@ export class Canvas {
       .one();
     return r.at;
   }
-
-  /** Everything, for when a couple's 30-day archive ends. */
-  wipe(): string[] {
-    const files = this.sql.exec<{ id: string }>("select id from media").toArray().map((r) => r.id);
-    this.sql.exec("delete from canvas_item");
-    return files;
-  }
 }

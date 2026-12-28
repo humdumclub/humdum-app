@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { escapeHtml } from "./lib/util";
+import { adminEmails, escapeHtml } from "./lib/util";
 
 // Brand colours from the logo: purple HUM, pink DUM.
 const PURPLE = "#7B3FE4";
@@ -53,4 +53,11 @@ export async function sendPartnerInviteEmail(env: Env, to: string, inviterName: 
   );
   const text = `${inviterName} invited you to Humdum (works once, expires in 7 days):\n${url}`;
   await send(env, to, `${inviterName} invited you to Humdum`, html, text);
+}
+
+/** A plain note to whoever runs Humdum. Never put people's content in it. */
+export async function sendAdminEmail(env: Env, subject: string, lines: string[]) {
+  const url = `${env.APP_URL}/admin`;
+  const html = layout(subject, lines.map((l) => `<p style="margin:0 0 10px">${escapeHtml(l)}</p>`).join("") + button(url, "Open the admin page"));
+  for (const to of adminEmails(env.ADMIN_EMAILS)) await send(env, to, subject, html, `${lines.join("\n")}\n${url}`);
 }

@@ -8,8 +8,8 @@ var esc=function(t){return String(t==null?"":t).replace(/[&<>"']/g,function(c){r
 /* ---------- state ---------- */
 var KEY="humdum-app-1",ME=null;
 /* SYNCED settings follow the person to any phone; the rest stays on this one */
-var SYNCED=["theme","skin","hand","owned","favs"];
-var S={page:"us",me:"",pt:"",meFull:"",theme:"auto",skin:"none",hand:"r",owned:null,favs:null,music:false,sheet:false,game:null,chatOpen:false};
+var SYNCED=["theme","skin","hand","owned","favs","quiet"];
+var S={page:"us",me:"",pt:"",meFull:"",theme:"auto",skin:"none",hand:"r",owned:null,favs:null,quiet:null,music:false,sheet:false,game:null,chatOpen:false};
 try{var o=JSON.parse(localStorage.getItem(KEY)||"{}");SYNCED.concat("music").forEach(function(k){if(k in o)S[k]=o[k]})}catch(e){}
 var synced="",syncT=null;
 function pickSynced(){var o={};SYNCED.forEach(function(k){if(S[k]!=null)o[k]=S[k]});return JSON.stringify(o)}
@@ -49,6 +49,7 @@ var IC={
  cup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h11v5.5A4.5 4.5 0 0 1 11.5 19h-2A4.5 4.5 0 0 1 5 14.5z"/><path d="M16 10.5h1.2a2.3 2.3 0 0 1 0 4.6H15.5M8.5 3.5c-.8 1 .8 1.8 0 2.8M12 3.5c-.8 1 .8 1.8 0 2.8"/></svg>',
  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>',
  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+ flag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 21V4M6 4.5c4-2 7 2 12 0v9c-5 2-8-2-12 0"/></svg>',
  check:'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#2B3560" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
 var ART=[
@@ -80,8 +81,9 @@ function waiting(){
   var th=window.HumGardenThirsty?HumGardenThirsty():0;if(th)add(th===1?"One plant is thirsty":th+" plants are thirsty","Our Balcony");
   return out}
 function nudges(){
-  var out=[],p=HumRoom.pulse(),seed=Math.floor((Date.now()+198e5)/864e5),fav=p.partnerFav?pingLabel(p.partnerFav):"",C=HumCal,t=C.today(),hm=new Date(),nw=(hm.getHours()<10?"0":"")+hm.getHours()+":"+(hm.getMinutes()<10?"0":"")+hm.getMinutes();
+  var ask=HumPush.state()==="off"&&!localStorage.getItem("humdum-push-asked"),out=[],p=HumRoom.pulse(),seed=Math.floor((Date.now()+198e5)/864e5),fav=p.partnerFav?pingLabel(p.partnerFav):"",C=HumCal,t=C.today(),hm=new Date(),nw=(hm.getHours()<10?"0":"")+hm.getHours()+":"+(hm.getMinutes()<10?"0":"")+hm.getMinutes();
   waiting().forEach(function(n){out.push(n)});
+  if(ask)out.push({k:"p",t:"Turn on notifications from "+S.pt});
   C.items(t).filter(function(x){return !x.done&&(x.who==="us"||x.who==="any"||x.who===HumRoom.data.me())}).slice(0,5).forEach(function(x){out.push({k:"t",x:x,t:x.t+(x.time?" \u00b7 "+C.clk(x.time)+(x.time<nw?", still open":""):"")})});
   /* what's coming: dates and pinned reminders */
   for(var d=1,n=0;d<=30&&n<3;d++)C.items(C.plus(t,d)).forEach(function(x){if(n<3&&!x.done&&(x.pin||x.src==="Date Plans")){n++;out.push({k:"t",x:x,t:x.t+" \u00b7 "+(d===1?"tomorrow"+(x.time?", "+C.clk(x.time):""):"in "+d+" days")})}});
@@ -92,12 +94,13 @@ function nudges(){
 function nudgeGo(){
   var n=NUD[nIdx];if(!n||n.k==="a")return;
   if(n.k==="g"){API.go(n.go);return}
+  if(n.k==="p"){try{localStorage.setItem("humdum-push-asked","1")}catch(e){}pushOn();return}
   if(n.k==="t"){if(n.x.src)API.go(n.x.src);else if(n.x.pin)$("#pg").scrollTop=0;else HumCal.show(n.x.k);return}
   var g=IGO[n.j];if(!g)HumCal.addToday(IDEAS[n.j]);else if(g==="chat")openChat();else if(g==="us")$("#pg").scrollTop=0;else API.go(g)}
 var NUD=[],nIdx=0;
 function nMsg(n){
   var txt=n.t||IDEAS[n.j],L=txt.length,fs=L<=32?15:L<=60?14:13;
-  return '<div class="nmsg"><i class="ndt" style="background:'+(n.k==="a"?"#9FE0C0":n.k==="t"?HumCal.CAT[n.x.cat]:n.k==="g"?"#E46A9E":"#B3A0F2")+'"></i><p class="nt" style="font-size:'+fs+'px">'+esc(txt)+'</p></div>';
+  return '<div class="nmsg"><i class="ndt" style="background:'+(n.k==="a"?"#9FE0C0":n.k==="t"?HumCal.CAT[n.x.cat]:n.k==="g"||n.k==="p"?"#E46A9E":"#B3A0F2")+'"></i><p class="nt" style="font-size:'+fs+'px">'+esc(txt)+'</p></div>';
 }
 function nudgeHtml(){
   NUD=nudges();if(nIdx>=NUD.length)nIdx=0;
@@ -180,9 +183,10 @@ function popReact(mid,who,k){if(!k)return;var b=$("#cmsgs"),c=b&&b.querySelector
   function show(mid,anchor){shut();var f=favs().slice(0,5),r=anchor.getBoundingClientRect(),cur=(chatLoad().filter(function(x){return x.id===mid})[0]||{}).re;cur=cur&&cur.me;
     bar=document.createElement("div");bar.className="crx";bar.setAttribute("role","menu");bar.setAttribute("aria-label","React with a sticker");
     bar.innerHTML=f.map(function(k){return '<button role="menuitem" data-rk="'+esc(k)+'" aria-label="React '+esc(pingLabel(k))+'"'+(cur===k?' aria-pressed="true"':'')+'>'+stk(k)+'</button>'}).join("");
+    var its=chatLoad().filter(function(x){return x.id===mid})[0];if(its&&its.who==="pt")bar.innerHTML+='<button class="crflag" role="menuitem" data-rp="1" aria-label="Report this message">'+IC.flag+'</button>';
     document.body.appendChild(bar);var w=bar.offsetWidth,h=bar.offsetHeight,x=Math.min(innerWidth-w-8,Math.max(8,r.left+r.width/2-w/2)),y=r.top-h-8;if(y<64)y=r.bottom+8;
     bar.style.left=x+"px";bar.style.top=y+"px";
-    bar.addEventListener("click",function(e){var b=e.target.closest("[data-rk]");if(!b)return;var k=b.getAttribute("data-rk");react(mid,"me",cur===k?null:k);shut()});
+    bar.addEventListener("click",function(e){if(e.target.closest("[data-rp]")){shut();reportSheet("message",mid);return}var b=e.target.closest("[data-rk]");if(!b)return;var k=b.getAttribute("data-rk");react(mid,"me",cur===k?null:k);shut()});
     if(navigator.vibrate)try{navigator.vibrate(12)}catch(e){}}
   document.addEventListener("pointerdown",function(e){if(bar&&!bar.contains(e.target)){shut()}
     var c=e.target.closest&&e.target.closest("#cmsgs .cm");if(!c||e.target.closest(".crr"))return;
@@ -271,6 +275,7 @@ var API={onClose:function(f){CLEAN.push(f)},toast:toast,close:closeGame,$:$,esc:
  /* the plain words for why the room said no */
  why:function(e){var c=e&&e.message;toast(c==="offline"?"You\u2019re offline. Try again in a moment.":c==="too_many"?"There\u2019s no room for more here.":"That didn\u2019t work. Try again.")},
  say:function(t){HumRoom.post({t:t})},
+ report:function(kind,id){reportSheet(kind,id)},
  info:function(){return {me:S.me,pt:S.pt}},me:function(){return S.me},pt:function(){return S.pt},adult:function(){return true},
  ownsPack:function(id){return owned().packs.indexOf(id)>-1},buyPack:function(id){var o=owned();if(o.packs.indexOf(id)<0){o.packs.push(id);save();HumRoom.track("add_pack")}}};
 GAMES.push({ord:5,title:"Adjust Maadi",sub:"Fit everything in. Five minutes, a cup of chai, no losing.",cat:"cozy",tint:"tb",
@@ -312,7 +317,11 @@ function sheetHtml(){
    '<div class="sec"><span class="k">Look and sound</span><div class="lookrow"><div class="tog" role="group" aria-label="Theme">'+[["auto","Auto"],["dawn","Light"],["dusk","Dark"],["custom","Custom"]].map(function(t){return t[0]==="custom"?'<button data-act="themestore" aria-haspopup="dialog">Custom</button>':'<button data-act="theme" data-v="'+t[0]+'" aria-pressed="'+(S.theme===t[0])+'">'+t[1]+'</button>'}).join("")+'</div>'+
    '<button class="musicb'+(S.music?" on":"")+'" data-act="music" role="switch" aria-checked="'+!!S.music+'" aria-label="Background music" title="'+(S.music?"Music is on":"Music is off")+'">'+(S.music?IC.note:IC.noteOff)+'<i class="eq" aria-hidden="true"><b></b><b></b><b></b><b></b></i></button></div></div>'+
    '<div class="sec"><span class="k">Handedness</span><div class="tog" role="group" aria-label="Handedness">'+[["l","Left"],["r","Right"]].map(function(h){return '<button data-act="hand" data-v="'+h[0]+'" aria-pressed="'+((S.hand||"r")===h[0])+'">'+h[1]+'</button>'}).join("")+'</div></div>'+
-   '<div class="sec setend"><button class="btn sm ghost" data-act="signout">Sign out</button>'+(ME.isAdmin?'<a class="btn sm ghost" href="/admin">Invites</a>':'')+'</div>'+
+   '<div class="sec"><span class="k">Notifications</span><div class="tog" role="group" aria-label="Notifications on this phone">'+[["on","On"],["off","Off"]].map(function(t){return '<button data-act="push" data-v="'+t[0]+'" aria-pressed="'+((HumPush.state()==="on"?"on":"off")===t[0])+'">'+t[1]+'</button>'}).join("")+'</div></div>'+
+   '<div class="sec"><span class="k">Quiet hours</span><div class="qrow"><div class="tog" role="group" aria-label="Quiet hours">'+[["on","On"],["off","Off"]].map(function(t){return '<button data-act="quiet" data-v="'+t[0]+'" aria-pressed="'+(quiet().on===(t[0]==="on"))+'">'+t[1]+'</button>'}).join("")+'</div>'+
+    (quiet().on?'<span class="qt"><input class="input" type="time" id="qfrom" value="'+quiet().from+'" aria-label="Quiet from"><i>to</i><input class="input" type="time" id="qto" value="'+quiet().to+'" aria-label="Quiet until"></span>':'')+'</div></div>'+
+   '<div class="sec"><span class="k">Your data</span><div class="drow"><button class="btn sm ghost" data-act="keep">Save my things</button><button class="btn sm ghost" data-act="report">Report a problem</button><button class="btn sm ghost" data-act="unlink">Unlink</button><button class="btn sm ghost" data-act="delme">Delete my account</button></div></div>'+
+   '<div class="sec setend"><button class="btn sm ghost" data-act="signout">Sign out</button>'+(ME.isAdmin?'<a class="btn sm ghost" href="/admin">Admin</a>':'')+'<span class="legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span></div>'+
    '</div></div>';
 }
 var scrollKeep={};
@@ -366,6 +375,12 @@ document.addEventListener("click",function(e){
    case "themestore":S.sheet=false;render();openStore();return;
    case "quick":S.quick=!S.quick;if(!S.quick)S.stkOpen=false;render();return;
    case "signout":signOut();return;
+   case "push":if(v==="on")pushOn();else HumPush.off().then(render,function(){toast("That didn\u2019t work. Try again.")});return;
+   case "quiet":S.quiet=Object.assign({},quiet(),{on:v==="on"});render();return;
+   case "keep":keepSheet();return;
+   case "report":reportSheet("app");return;
+   case "unlink":unlinkSheet();return;
+   case "delme":deleteSheet();return;
    case "stkdrawer":S.stkOpen=!S.stkOpen;render();(function(){var c=$("#uschat");if(c)c.scrollIntoView({block:"end",behavior:"smooth"})})();return;
    case "unreact":react(v,"me",null);return;
    case "stkstack":(function(){S.stkOpenStacks=S.stkOpenStacks||{};if(S.stkOpenStacks[v])delete S.stkOpenStacks[v];else S.stkOpenStacks[v]=1;var b=$("#cmsgs"),k=b?b.scrollTop:0;if(b){b.innerHTML=msgsHtml();b.scrollTop=k}})();return;
@@ -380,6 +395,7 @@ document.addEventListener("click",function(e){
 });
 document.addEventListener("change",function(e){
   if(e.target.id==="since"){if(e.target.value)HumRoom.canvas.setSince(e.target.value);return}
+  if(e.target.id==="qfrom"||e.target.id==="qto"){if(/^\d\d:\d\d$/.test(e.target.value)){var qh=Object.assign({},quiet());qh[e.target.id==="qfrom"?"from":"to"]=e.target.value;S.quiet=qh;save()}return}
   if(e.target.id!=="nameMe")return;var v=e.target.value.trim();if(!v||v===S.meFull){e.target.value=S.meFull;return}
   post("/api/profile/name",{name:v}).then(function(r){if(!r.okHttp){toast(r.message||"Couldn't save your name.");return}S.meFull=v;S.me=first(v);render()},function(){toast("You're offline. Try again in a moment.")});
 });
@@ -417,13 +433,53 @@ function first(n){return (n||"").trim().split(/\s+/)[0]||""}
 function leave(){HumRoom.stop();location.replace("/")}
 function signOut(){
   pushSettings();
-  post("/api/auth/sign-out",{}).then(function(r){
+  /* this phone must not go on hearing about someone who has left it */
+  HumPush.off().catch(function(){}).then(function(){return post("/api/auth/sign-out",{})}).then(function(r){
     if(!r.okHttp){toast("Couldn't sign out. Try again.");return}
     /* leave nothing personal on a shared phone */
-    ME=null;try{Object.keys(localStorage).forEach(function(k){if(/^(humdum|nightschool|adjust)/.test(k))localStorage.removeItem(k)})}catch(e){}
+    ME=null;HumWipe();
     leave();
   },function(){toast("You're offline. Try again in a moment.")});
 }
+/* ---------- notifications, your data, unlinking, reporting ---------- */
+function quiet(){return S.quiet||{on:true,from:"23:00",to:"07:00"}}
+function pushOn(){
+  var s=HumPush.state();
+  if(s==="home"){toast("Add Humdum to your Home Screen, then turn this on there.");return}
+  if(s==="none"){toast("This browser can\u2019t show notifications.");return}
+  if(s==="blocked"){toast("Notifications are blocked for Humdum in your browser\u2019s settings.");return}
+  HumPush.on().then(render,function(e){render();toast(e&&e.message==="blocked"?"Notifications stayed off.":(e&&e.say)||"That didn\u2019t work. Try again.")})}
+function ask(title,body){return API.sheet('<div class="axs-hd"><b>'+title+'</b></div>'+body)}
+function keepSheet(){
+  var m=ask("Save my things",'<p class="cpar">A zip file with everything you added: messages, photos, plans, letters and notes.</p><button class="btn" id="kpgo">Save to this phone</button>'),b=$("#kpgo",m);
+  b.onclick=function(){b.disabled=true;b.textContent="Getting your things\u2026";
+    HumKeep.save(ME.couple.id,function(i,n){if(n)b.textContent="Photos and videos: "+i+" of "+n}).then(function(){m.remove();toast("Saved to your downloads.")},function(){b.disabled=false;b.textContent="Save to this phone";toast("That didn\u2019t work. Try again.")})}}
+function unlinkSheet(){
+  var m=ask("Unlink from "+esc(S.pt)+"?",'<p class="cpar">Your shared space closes for both of you, now. It can\u2019t be reopened. You can each save your own things for 30 days, then it is erased.</p><button class="btn" id="ulgo">Unlink</button><button class="btn ghost" id="ulkeep">Save my things first</button>'),b=$("#ulgo",m);
+  $("#ulkeep",m).onclick=function(){m.remove();keepSheet()};
+  b.onclick=function(){if(!b.dataset.sure){b.dataset.sure=1;b.textContent="Yes, unlink us";return}
+    b.disabled=true;post("/api/couple/unlink",{confirm:"UNLINK"}).then(function(r){if(!r.okHttp)throw 0;leave()}).catch(function(){b.disabled=false;toast("That didn\u2019t work. Try again.")})}}
+function deleteSheet(){
+  var m=ask("Delete my account",'<p class="cpar">This erases your account and everything you added, and unlinks you from '+esc(S.pt)+'. It can\u2019t be undone. '+esc(S.pt)+' has 30 days to save their own things.</p><input class="input" id="dlin" autocapitalize="characters" autocomplete="off" placeholder="Type DELETE" aria-label="Type DELETE to confirm"><button class="btn" id="dlgo" disabled>Delete everything</button><button class="btn ghost" id="dlkeep">Save my things first</button>'),b=$("#dlgo",m),i=$("#dlin",m);
+  $("#dlkeep",m).onclick=function(){m.remove();keepSheet()};
+  i.oninput=function(){b.disabled=i.value.trim().toUpperCase()!=="DELETE"};
+  b.onclick=function(){b.disabled=true;b.textContent="Deleting\u2026";HumRoom.stop();HumDelete().then(function(){ME=null;location.replace("/?deleted=1")},function(){b.disabled=false;b.textContent="Delete everything";toast("That didn\u2019t work. Try again.")})}}
+var WHYS=[["unsafe","I feel unsafe"],["harass","Threats or harassment"],["intimate","Intimate image I didn\u2019t agree to"],["other","Something else"]];
+function reportSheet(kind,id){
+  var app=kind==="app",R=app?[["bug","Something is broken"]].concat(WHYS):WHYS,pick=app?"bug":null;
+  var m=ask(app?"Report a problem":"Report this",'<div class="chipsel" role="group" aria-label="What is wrong">'+R.map(function(w){return '<button data-w="'+w[0]+'" aria-pressed="'+(pick===w[0])+'">'+w[1]+'</button>'}).join("")+'</div>'+
+    '<p class="cpar rphelp" hidden>In danger now? Call <a href="tel:112">112</a>. Women\u2019s helpline: <a href="tel:181">181</a>.</p>'+
+    '<textarea class="input" id="rpnote" maxlength="1000" rows="3" placeholder="What happened?" aria-label="What happened?"></textarea>'+
+    '<p class="cpar">'+(app?'':'A copy goes to the Humdum team. ')+esc(S.pt)+' isn\u2019t told.</p><button class="btn" id="rpgo">Send report</button>'),b=$("#rpgo",m);
+  function can(){b.disabled=!pick||(app&&!$("#rpnote",m).value.trim())}can();
+  $("#rpnote",m).oninput=can;
+  m.addEventListener("click",function(e){var w=e.target.closest("[data-w]");if(!w)return;pick=w.getAttribute("data-w");m.querySelectorAll("[data-w]").forEach(function(x){x.setAttribute("aria-pressed",String(x===w))});$(".rphelp",m).hidden=pick!=="unsafe"&&pick!=="harass";can()});
+  b.onclick=function(){b.disabled=true;var o={kind:kind,reason:pick,note:$("#rpnote",m).value.trim()};if(id)o.id=id;
+    post("/api/report",o).then(function(r){if(r.okHttp){m.remove();toast("Report sent. Thank you.")}else{can();toast(r.message||"That didn\u2019t send. Try again.")}},function(){can();toast("You\u2019re offline. Try again in a moment.")})}}
+/* a tapped notification says where to go */
+function goTo(g){if(!ME||!g)return;clearSheets();S.sheet=false;if(g==="chat"){if(S.game!=null)closeGame();openChat()}else if(g==="us"||g==="tasks")API.page(g);else if(gameByTitle(g)>-1)API.go(g)}
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",function(e){if(e.data&&e.data.go)goTo(e.data.go)});
+
 /* what the room tells us */
 var ON={
   message:function(m){typingOn=false;paintStatus();
@@ -492,7 +548,8 @@ function boot(){
     S.meFull=me.user.name.trim();S.me=first(me.user.name);S.pt=first(me.partner.name)||"Partner";applyTheme();
     return HumRoom.start({me:me.user.id,partner:me.partner.id,couple:me.couple.id},ON).then(function(){
       ME=me;owned();favs();synced=me.settings&&Object.keys(me.settings).length?pickSynced():"";
-      render();navShow();
+      render();navShow();HumPush.refresh();
+      var to=new URLSearchParams(location.search).get("go");if(to){history.replaceState(history.state,"","/app");goTo(to)}
       var pins=newPins();if(pins.length)setTimeout(function(){toast(S.pt+" pinned "+(pins.length===1?PINNED[pins[0].type]:pins.length+" new things")+".")},900);
       var w=HumRoom.waiting();if(w)setTimeout(function(){if(!chatVisible())banner(w)},1200);
     });

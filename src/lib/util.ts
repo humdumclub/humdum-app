@@ -57,3 +57,6 @@ export function adminEmails(list: string): Set<string> {
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 }
+
+/** After an unlink each person can take their own things for this long. */
+export const KEEP_DAYS = 30;

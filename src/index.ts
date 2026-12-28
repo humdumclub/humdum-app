@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import { createAuth } from "./auth";
 import type { AppVars, Env } from "./env";
-import { activeCouple, coupleMembers } from "./lib/couple";
+import { activeCouple, coupleMembers, keepable } from "./lib/couple";
 import { adminEmails } from "./lib/util";
+import { nightly } from "./nightly";
 import { admin } from "./routes/admin";
+import { care } from "./routes/care";
 import { requireUser } from "./routes/guards";
 import { media } from "./routes/media";
 import { invites } from "./routes/invites";
@@ -57,6 +59,7 @@ app.get("/api/me", async (c) => {
   const members = couple ? await coupleMembers(c.env, couple.coupleId) : [];
   const partner = members.find((m) => m.id !== user.id) ?? null;
   const own = await readSettings(c.env, user.id);
+  const kept = couple && members.length === 2 ? [] : (await keepable(c.env, user.id)).filter((k) => k.until);
   return c.json({
     signedIn: true,
     user,
@@ -64,12 +67,15 @@ app.get("/api/me", async (c) => {
     settings: own.settings,
     isAdmin: adminEmails(c.env.ADMIN_EMAILS).has(user.email.toLowerCase()),
     couple: couple ? { id: couple.coupleId, paired: members.length === 2 } : null,
+    // A space that closed in the last 30 days, while your own things can still be taken from it.
+    closed: kept[0] ?? null,
     partner: partner ? { id: partner.id, name: partner.name, image: partner.image } : null,
   });
 });
 
 app.route("/api", invites);
 app.route("/api", settings);
+app.route("/api", care);
 app.route("/api/media", media);
 app.route("/api/admin", admin);
 
@@ -116,4 +122,7 @@ app.onError((err, c) => {
   return c.json({ error: "server_error", message: "Something went wrong. Try again." }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled: (_event, env, ctx) => ctx.waitUntil(nightly(env)),
+} satisfies ExportedHandler<Env>;

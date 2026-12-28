@@ -5,11 +5,14 @@
 // checks the session and membership before forwarding a connection here.
 import { DurableObject } from "cloudflare:workers";
 import { Canvas } from "./canvas";
+import { copyFor, dueBetween, forget, morning, nextDueAt, ownThings, QUIET, quietUntil, TELL, type Quiet } from "./care";
 import type { Env } from "./env";
 import { istDay } from "./lib/util";
+import { notify, type Note } from "./push";
 import { Shared } from "./shared";
 
-type Attachment = { userId: string };
+/** away: the app is open but not on screen. at: when this phone connected. */
+type Attachment = { userId: string; away?: boolean; at?: number };
 
 export type ChatMessage = {
   seq: number;
@@ -44,13 +47,20 @@ export class CoupleRoom extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     ctx.blockConcurrencyWhile(async () => {
-      this.migrate();
-      this.canvas = new Canvas(this.sql);
-      this.shared = new Shared(this.sql);
-      this.shared.setMembers(JSON.parse(this.meta("members") ?? "[]"));
+      this.prepare();
     });
     // Answer keep-alive pings without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+  }
+
+  private prepare() {
+    this.migrate();
+    this.canvas = new Canvas(this.sql);
+    this.shared = new Shared(this.sql);
+    this.shared.setMembers(this.members());
+  }
+  private members(): string[] {
+    return JSON.parse(this.meta("members") ?? "[]");
   }
 
   private migrate() {
@@ -86,6 +96,9 @@ export class CoupleRoom extends DurableObject<Env> {
       create index if not exists reaction_rev on reaction (rev);
       create table if not exists seen (user_id text primary key, seq integer not null);
       create table if not exists daily (day text not null, metric text not null, n integer not null, primary key (day, metric));
+      -- When each person was last notified about each kind of thing, and what quiet hours are holding back.
+      create table if not exists pinged (user_id text not null, kind text not null, at integer not null, primary key (user_id, kind));
+      create table if not exists held (user_id text not null, kind text not null, due integer not null, primary key (user_id, kind));
     `);
   }
 
@@ -181,9 +194,11 @@ export class CoupleRoom extends DurableObject<Env> {
 
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [userId]);
-    server.serializeAttachment({ userId } satisfies Attachment);
+    server.serializeAttachment({ userId, at: Date.now() } satisfies Attachment);
+    this.caughtUp(userId);
     server.send(JSON.stringify({ t: "hello", you: userId, online: this.online(), lastSeq: this.lastSeq() }));
     this.broadcast({ t: "presence", online: this.online() }, server);
+    await this.wake();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -303,6 +318,7 @@ export class CoupleRoom extends DurableObject<Env> {
         this.bump(kind === "sticker" ? "sticker" : "msg");
         await this.ensureAlarm();
         this.broadcast({ t: "msg", m: { ...m, seq, deletedAt: null } });
+        this.tellPartner(me, kind === "sticker" ? "sticker" : "msg");
         return;
       }
       case "sync": {
@@ -351,6 +367,7 @@ export class CoupleRoom extends DurableObject<Env> {
         const seq = Math.min(Number.isFinite(msg.seq) ? Math.floor(msg.seq) : 0, this.lastSeq());
         if (seq <= this.seenSeq(me)) return;
         this.sql.exec("insert into seen (user_id, seq) values (?, ?) on conflict (user_id) do update set seq = excluded.seq", me, seq);
+        this.sql.exec("delete from pinged where user_id = ? and kind = 'chat'", me);
         for (const other of this.ctx.getWebSockets(me)) if (other !== ws) other.send(JSON.stringify({ t: "seen", seq }));
         return;
       }
@@ -373,7 +390,8 @@ export class CoupleRoom extends DurableObject<Env> {
         if (r.tell) this.broadcast(r.tell, ws);
         ws.send(JSON.stringify({ t: "cv.ok", op, error: r.error, tell: r.error ? undefined : r.tell }));
         if (r.metric) await this.ensureAlarm();
-        return this.wakeBy(this.canvas.nextDue());
+        if (r.metric) this.tellPartner(me, r.metric);
+        return this.wake();
       }
       case "rec.all":
         return ws.send(JSON.stringify({ t: "rec.all", ...this.shared.all(me) }));
@@ -384,14 +402,21 @@ export class CoupleRoom extends DurableObject<Env> {
         if (r.touched && !r.error) this.tell(r.touched, ws);
         ws.send(JSON.stringify({ t: "rec.ok", op, error: r.error, value: r.value, recs: this.viewAll(me, r.touched ?? []), now: Date.now() }));
         if (r.metrics?.length) await this.ensureAlarm();
-        await this.wakeBy(this.shared.nextDue());
-        return this.wakeBy(this.canvas.nextDue());
+        for (const m of r.metrics ?? []) this.tellPartner(me, m);
+        // A walk or a watering changes nothing that is waiting on the clock.
+        return msg.app === "garden" || msg.app === "maze" ? undefined : this.wake();
       }
       case "since": {
         // The day they got together, shared by both.
         if (typeof msg.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(msg.date)) return;
         this.setMeta("since", msg.date);
         return this.broadcast({ t: "since", date: msg.date });
+      }
+      case "away": {
+        // The app went off screen or came back. Someone looking at the app needs no notification.
+        ws.serializeAttachment({ userId: me, at: Date.now(), away: msg.on === true } satisfies Attachment);
+        if (msg.on !== true) this.caughtUp(me);
+        return;
       }
       case "typing":
         return this.broadcast({ t: "typing", who: me }, ws);
@@ -476,11 +501,153 @@ export class CoupleRoom extends DurableObject<Env> {
     this.canvas.drop(id);
   }
 
-  /** The couple unlinked: the canvas and shared records are kept, unreachable, for 30 days and then erased. */
+  /** The couple unlinked: everything is kept, unreachable, for 30 days and then erased. */
   async archive() {
     this.setMeta("erase_at", String(Date.now() + 30 * DAY));
+    this.sql.exec("delete from held");
     await this.wakeBy(Date.now() + 30 * DAY);
     await this.closeAll("unlinked");
+  }
+
+  // ----- Looking after people -----
+
+  /** Everything this person added, as JSON. */
+  async own(who: string): Promise<string> {
+    return JSON.stringify({ since: this.meta("since"), ...ownThings(this.sql, who) });
+  }
+  async ownsMedia(who: string, id: string) {
+    return this.sql.exec("select 1 from media where id = ? and by = ? and ready = 1", id, who).toArray().length > 0;
+  }
+  async reportCopy(who: string, kind: string, id: string) {
+    return copyFor(this.sql, who, kind, id);
+  }
+
+  /** Someone deleted their account. The space is already closed; take out everything they added. */
+  async forget(who: string, coupleId: string) {
+    const files = forget(this.sql, who);
+    this.setMeta("forgot_at", String(Date.now()));
+    for (let i = 0; i < files.length; i += 500) await this.env.MEDIA.delete(files.slice(i, i + 500).map((id) => `c/${coupleId}/${id}`));
+    for (const id of files) this.canvas.drop(id);
+  }
+
+  /** The end of a space: files first, then the counts and the couple itself, then this room's storage. */
+  async erase(coupleId: string) {
+    for (;;) {
+      const page = await this.env.MEDIA.list({ prefix: `c/${coupleId}/`, limit: 500 });
+      if (page.objects.length) await this.env.MEDIA.delete(page.objects.map((o) => o.key));
+      if (!page.truncated) break;
+    }
+    const DB = this.env.DB;
+    await DB.batch([
+      DB.prepare("delete from couple_daily_stats where couple_id = ?").bind(coupleId),
+      DB.prepare("delete from partner_invite where couple_id = ?").bind(coupleId),
+      DB.prepare("delete from couple_member where couple_id = ?").bind(coupleId),
+      DB.prepare("delete from couple where id = ?").bind(coupleId),
+    ]);
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.prepare();
+  }
+
+  /**
+   * Put this room back to how it was at a moment in the last 30 days (admin only).
+   * Gives back a bookmark that undoes it. Refused if someone has been forgotten
+   * since then, because going back would bring their things back.
+   */
+  async rewind(to: number | string): Promise<{ undo?: string; error?: string }> {
+    if (typeof to === "number" && Number(this.meta("forgot_at") ?? 0) > to) return { error: "forgotten" };
+    try {
+      const mark = typeof to === "string" ? to : await this.ctx.storage.getBookmarkForTime(to);
+      const undo = await this.ctx.storage.onNextSessionRestoreBookmark(mark);
+      // Restart only after the answer has left.
+      setTimeout(() => this.ctx.abort("rewind"), 200);
+      return { undo };
+    } catch (err) {
+      console.error("rewind failed", err);
+      return { error: "unavailable" };
+    }
+  }
+
+  // ----- Notifications -----
+
+  /** Is this person looking at the app right now? */
+  private here(who: string): boolean {
+    return this.ctx.getWebSockets(who).some((ws) => {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      // A phone that lost signal can look connected for minutes, but its pings stop.
+      const heard = Math.max(this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0, a?.at ?? 0);
+      return ws.readyState === WebSocket.OPEN && !a?.away && Date.now() - heard < 60_000;
+    });
+  }
+  private caughtUp(who: string) {
+    this.sql.exec("delete from pinged where user_id = ?", who);
+    this.sql.exec("delete from held where user_id = ?", who);
+  }
+
+  private tellPartner(from: string, what: string) {
+    const about = Object.hasOwn(TELL, what) ? TELL[what]! : null;
+    const to = this.members().find((m) => m !== from);
+    if (!about || !to || this.here(to)) return;
+    const last = this.sql.exec<{ at: number }>("select at from pinged where user_id = ? and kind = ?", to, about.kind).toArray()[0]?.at ?? 0;
+    if (Date.now() - last < about.everyMin * 60_000 && !what.endsWith("_full")) return;
+    this.later(this.ping(to, about.kind, (name) => ({ title: about.text(name), go: about.go, tag: about.kind })));
+  }
+  private later(p: Promise<unknown>) {
+    this.ctx.waitUntil(p.catch((err) => console.warn("notify failed", err instanceof Error ? err.message : "error")));
+  }
+
+  /** Send now, or hold it until this person's quiet hours are over. */
+  private async ping(to: string, kind: string, note: (partner: string) => Note) {
+    const who = await this.env.DB.prepare(
+      `select (select settings from user_settings where user_id = ?1) as settings,
+              (select name from "user" where id = ?2) as partner,
+              exists(select 1 from push_sub where user_id = ?1) as listening`,
+    )
+      .bind(to, this.members().find((m) => m !== to) ?? "")
+      .first<{ settings: string | null; partner: string | null; listening: number }>();
+    if (!who?.listening) return;
+    const quiet: Quiet = { ...QUIET, ...(JSON.parse(who.settings ?? "{}").quiet ?? {}) };
+    const until = quietUntil(quiet, Date.now());
+    if (until) {
+      this.sql.exec("insert into held (user_id, kind, due) values (?, ?, ?) on conflict (user_id, kind) do update set due = excluded.due", to, kind, until);
+      return this.wakeBy(until);
+    }
+    this.sql.exec("insert into pinged (user_id, kind, at) values (?, ?, ?) on conflict (user_id, kind) do update set at = excluded.at", to, kind, Date.now());
+    await notify(this.env, to, note((who.partner ?? "").trim().split(/\s+/)[0] || "Your partner"));
+  }
+
+  /** Timed things that are due, and what quiet hours held back. */
+  private async remind(now: number) {
+    const from = Math.max(Number(this.meta("told_at") ?? now), now - 60 * 60_000);
+    this.setMeta("told_at", String(now));
+    const seen = new Set<string>();
+    for (const d of dueBetween(this.sql, this.members(), from, now)) {
+      for (const who of d.to) {
+        // Several things at once need one buzz.
+        if (seen.has(who + d.note.tag) || this.here(who)) continue;
+        seen.add(who + d.note.tag);
+        await this.ping(who, d.note.tag === "due" ? "due" : d.note.tag, () => d.note);
+      }
+    }
+    const held = this.sql.exec<{ user_id: string; kind: string }>("select user_id, kind from held where due <= ?", now).toArray();
+    this.sql.exec("delete from held where due <= ?", now);
+    for (const who of new Set(held.map((h) => h.user_id))) {
+      if (this.here(who)) continue;
+      const kinds = held.filter((h) => h.user_id === who).map((h) => h.kind);
+      await this.ping(who, "morning", (name) => morning(name, kinds));
+    }
+  }
+
+  /** Set the alarm for whatever comes first. */
+  private async wake() {
+    const now = Date.now();
+    const eraseAt = Number(this.meta("erase_at") ?? 0);
+    await this.wakeBy(this.canvas.nextDue());
+    await this.wakeBy(this.shared.nextDue());
+    if (eraseAt) return this.wakeBy(eraseAt);
+    if (!this.meta("told_at")) this.setMeta("told_at", String(now));
+    await this.wakeBy(nextDueAt(this.sql, this.members(), now));
+    await this.wakeBy(this.sql.exec<{ at: number | null }>("select min(due) as at from held").one().at);
   }
 
   /** Close every socket, e.g. after the couple unlinks. */
@@ -497,14 +664,9 @@ export class CoupleRoom extends DurableObject<Env> {
   private async eraseDue() {
     const now = Date.now();
     const coupleId = this.coupleId();
-    const eraseAt = Number(this.meta("erase_at") ?? 0);
-    const over = eraseAt > 0 && eraseAt <= now;
-    if (over) this.shared.wipe();
-    else {
-      const lapsed = this.shared.due(now);
-      if (lapsed.length) this.tell(lapsed);
-    }
-    const { erased, files } = over ? { erased: [], files: this.canvas.wipe() } : this.canvas.due(now);
+    const lapsed = this.shared.due(now);
+    if (lapsed.length) this.tell(lapsed);
+    const { erased, files } = this.canvas.due(now);
     for (const id of erased) this.broadcast({ t: "cv.erased", id });
     if (!coupleId || !files.length) return;
     // The ledger row goes only after the file is really gone, so a failed delete is retried.
@@ -515,9 +677,14 @@ export class CoupleRoom extends DurableObject<Env> {
   // ----- Alarm: erase what's due, and roll daily counts up into D1 -----
 
   async alarm() {
-    await this.eraseDue();
     const coupleId = this.coupleId();
+    const eraseAt = Number(this.meta("erase_at") ?? 0);
+    if (coupleId && eraseAt && eraseAt <= Date.now()) return this.erase(coupleId);
+    await this.eraseDue();
+    if (!eraseAt) await this.remind(Date.now()).catch((err) => console.warn("remind failed", err));
     const rows = this.sql.exec<{ day: string; metric: string; n: number }>("select day, metric, n from daily").toArray();
+    // "_bytes" is this room's size on disk, for the nightly usage check.
+    if (rows.length) rows.push({ day: istDay(), metric: "_bytes", n: this.sql.databaseSize });
     if (coupleId && rows.length) {
       await this.env.DB.batch(
         rows.map((r) =>
@@ -533,9 +700,6 @@ export class CoupleRoom extends DurableObject<Env> {
     // Keep rolling up while the couple is active today.
     const today = this.sql.exec<{ c: number }>("select count(*) as c from daily").one().c;
     if (today > 0) await this.wakeBy(Date.now() + ROLLUP_EVERY_MS);
-    await this.wakeBy(this.canvas.nextDue());
-    await this.wakeBy(this.shared.nextDue());
-    const eraseAt = Number(this.meta("erase_at") ?? 0);
-    if (eraseAt > Date.now()) await this.wakeBy(eraseAt);
+    await this.wake();
   }
 }
