@@ -1,0 +1,13 @@
+/* The three public pages: about, privacy, terms. */
+html,body{height:auto;min-height:100%}
+body{overflow:auto;padding:max(24px,env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom))}
+body::before{z-index:-1}
+main{max-width:680px;margin:0 auto;font:400 16px/1.6 var(--f);color:var(--fg)}
+.brand{display:inline-flex;font-size:30px;margin:0 0 22px;text-decoration:none}
+h1{font:700 28px/1.2 var(--f);letter-spacing:-.02em;margin:0 0 6px}
+h2{font:700 19px/1.3 var(--f);margin:30px 0 8px}
+p,ul{margin:0 0 12px}ul{padding-left:20px}li{margin:0 0 7px}
+.when{color:var(--mute);font-size:14px}a{color:var(--accent-t)}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:0 0 12px}th,td{text-align:left;vertical-align:top;padding:9px 10px 9px 0;border-bottom:1px solid color-mix(in srgb,var(--fg) 14%,transparent)}
+footer{margin-top:36px;padding-top:16px;border-top:1px solid color-mix(in srgb,var(--fg) 14%,transparent);display:flex;gap:18px;flex-wrap:wrap;font-size:15px}
+.go{display:inline-block;margin:8px 0 4px;padding:13px 24px;border-radius:5px;background:linear-gradient(120deg,#7C3AED,#BE185D);color:#fff;font-weight:700;text-decoration:none}
