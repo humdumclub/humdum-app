@@ -5,10 +5,7 @@
 .soonp{flex:1;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center}
 .soonp b{font:400 26px/1.1 "Casual Text",var(--f)}
 .soonp span{font:700 11px/1 var(--f);padding:5px 9px;border-radius:3px;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--mute)}
-.soonart{position:relative;width:240px;height:190px;margin-bottom:10px;display:grid;place-items:center}
-.soonart i{position:absolute;display:block}.soonart i img{width:100%;height:auto;display:block;filter:drop-shadow(0 6px 8px rgb(30 30 80 / .18))}
-.sa0{width:112px;left:4px;bottom:14px;rotate:-9deg}.sa1{width:92px;left:78px;top:4px;rotate:7deg}.sa2{width:108px;right:0;bottom:22px;rotate:5deg}
-.sa3{width:34px;left:32px;top:26px;rotate:-6deg}.sa4{width:66px;right:4px;top:18px;rotate:4deg}
+.soonart{margin-bottom:10px}
 .soontile{width:190px;height:190px;border-radius:8px;object-fit:cover}
 .soonpg{padding-bottom:90px}
 /* not delivered yet: faded until the room has it */
@@ -22,3 +19,14 @@
 .nbox{cursor:default}
 .setend{display:flex;justify-content:space-between;align-items:center;padding-top:14px;border-top:1px solid var(--line)}
 a.btn{text-decoration:none}
+/* canvas */
+.sbit.up>*:not(.sbh){animation:upl 1.4s ease-in-out infinite}@keyframes upl{0%,100%{opacity:.35}50%{opacity:.65}}
+.sbit.glide{transition:left .4s cubic-bezier(.3,.7,.3,1),top .4s cubic-bezier(.3,.7,.3,1),width .4s,transform .4s}
+.sbit.fresh{animation:frsh .5s cubic-bezier(.2,.9,.3,1.3)}@keyframes frsh{from{scale:.3;opacity:0}}
+.sbit>.left{position:absolute;left:3cqw;top:3cqw;width:auto!important;height:auto!important;padding:2.4cqw 3.4cqw;border-radius:3px;font:700 6.5cqw/1 var(--f);color:#fff;background:#B0467A}
+.sbbar{max-width:calc(100% - 12px)}
+.sbbar.selm{grid-auto-columns:minmax(40px,50px)}
+.tundo{display:flex;align-items:center;gap:16px;pointer-events:auto}.tundo button{font-weight:700;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:6px 2px;margin:-6px 0}
+.rmgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px;max-height:56dvh;overflow:auto}
+.rmit{display:grid;gap:6px;align-content:end}.rmit .btn{width:100%;padding:6px 4px;font-size:13px}
+.rmpv{aspect-ratio:1;display:grid;place-items:center;min-width:0}.rmpv .sbit{position:relative;cursor:default;pointer-events:none}

@@ -222,6 +222,6 @@ invites.post("/couple/unlink", requireUser, async (c) => {
     c.env.DB.prepare("update partner_invite set revoked_at = ? where couple_id = ? and consumed_at is null and revoked_at is null").bind(now, couple.coupleId),
   ]);
   // Tell the room so open sockets close right away.
-  await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).closeAll("unlinked");
+  await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).archive();
   return c.json({ ok: true });
 });

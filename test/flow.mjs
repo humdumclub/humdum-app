@@ -183,6 +183,38 @@ await api("/api/profile/name", { method: "POST", cookie: b.cookie, body: { name:
 await sleep(200);
 check("a name change reaches the partner live", sa.inbox.some((m) => m.t === "name" && m.name === "Sonia"));
 
+// The shared canvas, with a real upload.
+const note = { id: crypto.randomUUID(), type: "note", data: { text: "First chai", date: "2026-12-28", color: "#FFE9A8" }, x: 0.5, y: 0.5, w: 0.4, rot: 0, z: 1 };
+sb.inbox.length = 0;
+sa.ws.send(JSON.stringify({ t: "cv.add", op: "o1", item: note }));
+sa.ws.send(JSON.stringify({ t: "cv.add", op: "o1", item: note })); // resend
+await sleep(300);
+check("B sees A's note appear, once", sb.inbox.filter((m) => m.t === "cv.item").length === 1, sb.inbox);
+check("A is told it was saved", sa.inbox.some((m) => m.t === "cv.ok" && m.op === "o1" && !m.error));
+sb.ws.send(JSON.stringify({ t: "cv.move", op: "o2", id: note.id, x: 0.2, y: 0.3, w: 0.5, rot: 9, z: 2 }));
+await sleep(200);
+check("A sees B move it", sa.inbox.some((m) => m.t === "cv.move" && m.x === 0.2));
+sb.ws.send(JSON.stringify({ t: "cv.add", op: "o3", item: { ...note, id: crypto.randomUUID(), data: { ...note.data, color: "red;background:url(//x)" } } }));
+await sleep(200);
+check("a bad colour is refused", sb.inbox.some((m) => m.op === "o3" && m.error === "bad_item"));
+const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(5000, 7)]);
+const upload = (cookie, body) => fetch(BASE + "/api/media", { method: "POST", headers: { origin: BASE, ...(cookie ? { cookie } : {}) }, body });
+let up = await upload(a.cookie, jpeg);
+const mid = (await up.json()).id;
+check("A uploads a photo", up.status === 200 && Boolean(mid), up.status);
+check("HTML dressed as a photo is refused", (await upload(a.cookie, "<script>alert(1)</script> padding padding")).status === 415);
+check("signed-out upload is refused", (await upload("", jpeg)).status === 401);
+sa.ws.send(JSON.stringify({ t: "cv.add", op: "o4", item: { ...note, id: crypto.randomUUID(), type: "photo", media: mid, data: { iar: 1 } } }));
+await sleep(200);
+let got = await fetch(`${BASE}/api/media/${mid}`, { headers: { cookie: b.cookie } });
+check("B can open it", got.status === 200 && (await got.arrayBuffer()).byteLength === jpeg.length && got.headers.get("content-type") === "image/jpeg");
+got = await fetch(`${BASE}/api/media/${mid}`, { headers: { cookie: b.cookie, range: "bytes=100-199" } });
+check("videos can be read in pieces", got.status === 206 && got.headers.get("content-range") === `bytes 100-199/${jpeg.length}` && (await got.arrayBuffer()).byteLength === 100, got.headers.get("content-range"));
+check("nobody outside the couple can open it", (await fetch(`${BASE}/api/media/${mid}`, { headers: { cookie: admin.cookie } })).status === 403);
+check("nor can someone signed out", (await fetch(`${BASE}/api/media/${mid}`)).status === 401);
+r = await api("/api/room/open", { cookie: b.cookie });
+check("the canvas comes with the app", r.json?.canvas?.items?.length === 2, r.json?.canvas);
+
 // A signed-out or uncoupled person can't open a room.
 let refused = false;
 try {
@@ -201,6 +233,7 @@ check("A unlinks", r.json?.ok === true, r.json);
 const code = await Promise.race([closed, sleep(3000).then(() => "state:" + sb.ws.readyState)]);
 check("B's open socket closes on unlink", code === 4001 || code === "state:2" || code === "state:3", code);
 r = await api("/api/room/messages", { cookie: b.cookie });
+check("B loses the photos too", (await fetch(`${BASE}/api/media/${mid}`, { headers: { cookie: b.cookie } })).status === 403);
 check("B loses access to the old room", r.status === 403, r.json);
 
 sa.ws.close();

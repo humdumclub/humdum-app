@@ -5,6 +5,7 @@ import { activeCouple, coupleMembers } from "./lib/couple";
 import { adminEmails } from "./lib/util";
 import { admin } from "./routes/admin";
 import { requireUser } from "./routes/guards";
+import { media } from "./routes/media";
 import { invites } from "./routes/invites";
 import { readSettings, settings } from "./routes/settings";
 
@@ -15,13 +16,20 @@ const app = new Hono<{ Bindings: Env; Variables: AppVars }>();
 // Security headers on every API response.
 app.use("/api/*", async (c, next) => {
   await next();
-  c.header("Cache-Control", "no-store");
+  if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "same-origin");
 });
 
 // Better Auth handles everything under /api/auth.
-app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
+app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+  const res = await createAuth(c.env).handler(c.req.raw);
+  if (!c.req.path.endsWith("/sign-out")) return res;
+  // Signing out also clears the couple's photos from this browser's cache.
+  const out = new Response(res.body, res);
+  out.headers.set("Clear-Site-Data", '"cache"');
+  return out;
+});
 
 // Everything else: resolve the session once.
 app.use("/api/*", async (c, next) => {
@@ -62,6 +70,7 @@ app.get("/api/me", async (c) => {
 
 app.route("/api", invites);
 app.route("/api", settings);
+app.route("/api/media", media);
 app.route("/api/admin", admin);
 
 // ----- Couple room: live socket and history -----

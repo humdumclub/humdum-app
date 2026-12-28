@@ -64,13 +64,19 @@ function nudges(){
   var out=[],p=HumRoom.pulse(),seed=Math.floor((Date.now()+198e5)/864e5),fav=p.partnerFav?pingLabel(p.partnerFav):"";
   [0,1].forEach(function(i){out.push({k:"i",j:(seed*7+i*5)%IDEAS.length})});
   if(p.stickers>=3)out.unshift({k:"a",t:p.stickers+" stickers between you this week."+(fav?" "+S.pt+"'s favourite: \u201c"+fav+"\u201d.":"")});
+  /* reminders pinned on the canvas, nearest first */
+  var now=new Date();now.setHours(0,0,0,0);
+  HumRoom.canvas.items().filter(function(i){return i.type==="reminder"&&!i.data.done}).map(function(i){return {i:i,d:Math.round((new Date(i.data.date+"T00:00:00")-now)/864e5)}})
+   .filter(function(x){return x.d>=0&&x.d<=60}).sort(function(a,b){return a.d-b.d||((a.i.data.time||"99")<(b.i.data.time||"99")?-1:1)}).slice(0,3).reverse()
+   .forEach(function(x){out.unshift({k:"r",t:x.i.data.text+" \u00b7 "+(x.d===0?"today":x.d===1?"tomorrow":"in "+x.d+" days")+(x.i.data.time&&x.d<2?", "+hm(x.i.data.time):"")})});
   if(p.streak>=3)out.splice(1,0,{k:"a",t:p.streak+" days in a row you've both shown up for each other."});
   return out;
 }
 var NUD=[],nIdx=0;
+function hm(t){var p=t.split(":"),h=+p[0];return (h%12||12)+(p[1]==="00"?"":":"+p[1])+(h<12?" am":" pm")}
 function nMsg(n){
-  var txt=n.k==="a"?n.t:IDEAS[n.j],L=txt.length,fs=L<=32?15:L<=60?14:13;
-  return '<div class="nmsg"><i class="ndt" style="background:'+(n.k==="a"?"#9FE0C0":"#B3A0F2")+'"></i><p class="nt" style="font-size:'+fs+'px">'+esc(txt)+'</p></div>';
+  var txt=n.t||IDEAS[n.j],L=txt.length,fs=L<=32?15:L<=60?14:13;
+  return '<div class="nmsg"><i class="ndt" style="background:'+(n.k==="a"?"#9FE0C0":n.k==="r"?"#E46A9E":"#B3A0F2")+'"></i><p class="nt" style="font-size:'+fs+'px">'+esc(txt)+'</p></div>';
 }
 function nudgeHtml(){
   NUD=nudges();if(nIdx>=NUD.length)nIdx=0;
@@ -185,11 +191,11 @@ function pingGlow(mid,k){
   openChat(function(){var b=mid?document.querySelector('[data-mid="'+mid+'"]'):null;if(!b){var all=document.querySelectorAll('.cm.st');for(var i=all.length-1;i>=0;i--){if(all[i].innerHTML.indexOf("sk-"+k+'"')>-1){b=all[i];break}}}
     if(!b)return;var st=b.closest&&b.closest(".stack");if(st&&b.classList.contains("cst")&&!st.classList.contains("open")){b=st}var box=$("#cmsgs");if(box)box.scrollTop+=b.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/2;b.classList.remove("glow");void b.offsetWidth;b.classList.add("glow");setTimeout(function(){b.classList.remove("glow")},6000)});
 }
-/* The canvas and the calendar arrive in the next releases; until then their pages say so. */
+/* The calendar arrives in the next release; until then its page says so. */
 function soonHtml(name,art){return '<div class="soonp"><div class="soonart" aria-hidden="true">'+art+'</div><b>'+name+'</b><span>Soon</span></div>'}
 function vUs(){
   return topBar()+'<div class="pg scroll" id="pg"><div class="usfold solo">'+
-   '<div class="cvwrap"><section id="sbslot" aria-label="Our canvas, coming soon">'+soonHtml("Our canvas",["camera","love","rainbow","pin","plane"].map(function(k,i){return '<i class="sa'+i+'">'+HD_STORE.img(k,"")+'</i>'}).join(""))+'</section></div>'+
+   '<div class="cvwrap"><section id="sbslot" aria-label="Our shared canvas"></section><span class="cvlive"><i></i>Shared</span></div>'+
    '<div class="nwrap">'+nudgeHtml()+'<button class="nchat'+(S.chatOpen?" on":"")+'" data-act="chat" aria-expanded="'+!!S.chatOpen+'" aria-controls="uschat" aria-label="Chat with '+esc(S.pt)+'">'+IC.chat+dotHtml(HumRoom.unread())+'</button></div>'+
    (S.chatOpen?chatHtml():'')+'</div></div>';
 }
@@ -225,7 +231,8 @@ function openGame(i){
 function closeGame(){S.game=null;var c=CLEAN;CLEAN=[];c.forEach(function(f){try{f()}catch(e){}});$("#gameroot").innerHTML="";render()}
 /* what an activity may use. say() sends a real chat message. */
 var API={onClose:function(f){CLEAN.push(f)},toast:toast,close:closeGame,say:function(t){HumRoom.post({t:t})},
- info:function(){return {me:S.me,pt:S.pt}},me:function(){return S.me},pt:function(){return S.pt},adult:function(){return true}};
+ info:function(){return {me:S.me,pt:S.pt}},me:function(){return S.me},pt:function(){return S.pt},adult:function(){return true},
+ ownsPack:function(id){return owned().packs.indexOf(id)>-1},buyPack:function(id){var o=owned();if(o.packs.indexOf(id)<0){o.packs.push(id);save();HumRoom.track("add_pack")}}};
 /* Activities still to come, shown as "Soon" */
 [["Micro-dates","spark","tb"],["Compliments","spark","tp"],["Thank-you Jar","spark","tl"],["Travel Plans","plans","tb"],["Date Plans","plans","tp"],["Our Balcony","cozy","tp"],["Open When","cozy","tv"],["Do you know me?","play","tl"],["Meet Halfway","play","tv"],["Piece of Us","play","tl"]].forEach(function(g){GAMES.push({title:g[0],cat:g[1],tint:g[2],soon:true,mount:function(){}})});
 GAMES.push({ord:5,title:"Adjust Maadi",sub:"Fit everything in. Five minutes, a cup of chai, no losing.",cat:"cozy",tint:"tb",
@@ -263,6 +270,7 @@ function sheetHtml(){
   if(!S.sheet)return "";
   return '<div class="scrim" data-act="sheet-close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Profile and settings" data-stop="1"><div class="shtop"><h2>Settings</h2></div>'+
    '<div class="sec"><span class="k">Your name</span><input class="input" id="nameMe" maxlength="40" autocomplete="given-name" value="'+esc(S.meFull)+'" aria-label="Your name"></div>'+
+   '<div class="sec"><span class="k">Together since</span><input class="input" id="since" type="date" value="'+esc(HumRoom.canvas.since()||"")+'" aria-label="Together since"></div>'+
    '<div class="sec"><span class="k">Look and sound</span><div class="lookrow"><div class="tog" role="group" aria-label="Theme">'+[["auto","Auto"],["dawn","Light"],["dusk","Dark"],["custom","Custom"]].map(function(t){return t[0]==="custom"?'<button data-act="themestore" aria-haspopup="dialog">Custom</button>':'<button data-act="theme" data-v="'+t[0]+'" aria-pressed="'+(S.theme===t[0])+'">'+t[1]+'</button>'}).join("")+'</div>'+
    '<button class="musicb'+(S.music?" on":"")+'" data-act="music" role="switch" aria-checked="'+!!S.music+'" aria-label="Background music" title="'+(S.music?"Music is on":"Music is off")+'">'+(S.music?IC.note:IC.noteOff)+'<i class="eq" aria-hidden="true"><b></b><b></b><b></b><b></b></i></button></div></div>'+
    '<div class="sec"><span class="k">Handedness</span><div class="tog" role="group" aria-label="Handedness">'+[["l","Left"],["r","Right"]].map(function(h){return '<button data-act="hand" data-v="'+h[0]+'" aria-pressed="'+((S.hand||"r")===h[0])+'">'+h[1]+'</button>'}).join("")+'</div></div>'+
@@ -275,16 +283,16 @@ function updClosers(){var c=$("#closers");if(!c){c=document.createElement("div")
   var on=closersOn();c.classList.toggle("on",on);c.classList.toggle("lefty",S.hand==="l");document.body.classList.toggle("ovl",S.game!=null||!!S.sheet);hSoon()}
 /* system back: every open layer gets a history entry, so Android back / iOS edge-swipe close the top layer */
 var hDepth=0,hSkip=0,hQ=false,IS_ANDROID=/Android/i.test(navigator.userAgent);
-function layerDepth(){return document.querySelectorAll(".axs").length+(S.sheet?1:0)+(S.game!=null?1:0)+(S.page==="us"&&S.chatOpen?1:0)}
+function layerDepth(){return document.querySelectorAll(".axs").length+HumScrap.depth()+(S.sheet?1:0)+(S.game!=null?1:0)+(S.page==="us"&&S.chatOpen?1:0)}
 function hSync(){hQ=false;var d=layerDepth();
   while(hDepth<d){try{history.pushState({hd:hDepth+1},"")}catch(e){}hDepth++}
   if(hDepth>d){var n=hDepth-d;hDepth=d;hSkip++;try{history.go(-n)}catch(e){hSkip--}}}
 function hSoon(){if(!hQ){hQ=true;Promise.resolve().then(hSync)}}
 window.addEventListener("popstate",function(){if(hSkip>0){hSkip--;return}if(hDepth>0){hDepth--;closeTop();hSoon()}});
-new MutationObserver(function(m){for(var i=0;i<m.length;i++){var l=[].concat([].slice.call(m[i].addedNodes),[].slice.call(m[i].removedNodes));for(var j=0;j<l.length;j++){var x=l[j];if(x.nodeType===1&&(x.classList.contains("axs")||x.querySelector&&x.querySelector(".axs"))){hSoon();return}}}}).observe(document.body,{childList:true,subtree:true});
+new MutationObserver(function(m){for(var i=0;i<m.length;i++){var l=[].concat([].slice.call(m[i].addedNodes),[].slice.call(m[i].removedNodes));for(var j=0;j<l.length;j++){var x=l[j];if(x.nodeType===1&&(/\b(axs|sbscrim|sc|te)\b/.test(x.className)||x.querySelector&&x.querySelector(".axs"))){hSoon();return}}}}).observe(document.body,{childList:true,subtree:true});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&layerDepth()){closeTop()}});
 if(IS_ANDROID)document.documentElement.classList.add("andr");window.__hd={d:layerDepth,h:function(){return hDepth},close:function(){closeTop()}};
-function closeTop(){var sub=document.querySelectorAll(".axs");if(sub.length){sub[sub.length-1].remove();return}
+function closeTop(){if(HumScrap.back())return;var sub=document.querySelectorAll(".axs");if(sub.length){sub[sub.length-1].remove();return}
   if(S.sheet){S.sheet=false;render();return}if(S.game!=null){var tg=GAMES[S.game];if(tg&&tg.back&&tg.back())return;closeGame();return}if(S.chatOpen){S.chatOpen=false;render();return}}
 function render(){
   var old=$("#pg"),pos=old?old.scrollTop:0,keep=scrollKeep.page,ci=$("#cin"),draft=ci?ci.value:"",box=$("#cmsgs"),low=!box||box.scrollHeight-box.scrollTop-box.clientHeight<60,btop=box?box.scrollTop:0;
@@ -293,6 +301,7 @@ function render(){
   scrollKeep.page=S.page;save();
   /* a half-typed message and the place in the thread survive a redraw */
   ci=$("#cin");if(ci){ci.value=draft;box=$("#cmsgs");box.scrollTop=low?box.scrollHeight:btop;chatAfter()}
+  HumScrap[S.page==="us"?"attach":"detach"]($("#sbslot"));
   updClosers();
 }
 
@@ -328,6 +337,7 @@ document.addEventListener("click",function(e){
   }
 });
 document.addEventListener("change",function(e){
+  if(e.target.id==="since"){if(e.target.value)HumRoom.canvas.setSince(e.target.value);return}
   if(e.target.id!=="nameMe")return;var v=e.target.value.trim();if(!v||v===S.meFull){e.target.value=S.meFull;return}
   post("/api/profile/name",{name:v}).then(function(r){if(!r.okHttp){toast(r.message||"Couldn't save your name.");return}S.meFull=v;S.me=first(v);render()},function(){toast("You're offline. Try again in a moment.")});
 });
@@ -386,9 +396,22 @@ var ON={
   name:function(who,n){if(who==="me"){S.meFull=n;S.me=first(n)}else S.pt=first(n);if(!S.sheet)render()},
   link:function(up){clearTimeout(linkT);if(up){linkSlow=false;paintStatus()}else linkT=setTimeout(function(){linkSlow=true;paintStatus()},2500)},
   awake:function(){applyTheme();if(chatVisible()){HumRoom.markSeen();paintUnread()}},
+  canvas:function(what,id,mine){
+    if(!ME)return;
+    HumScrap.change(what,id);
+    if(what==="new"&&!mine){var i=HumRoom.canvas.get(id);if(i&&i.by!==ME.user.id&&!document.hidden&&(S.page!=="us"||S.game!=null||chatVisible()))toast(S.pt+" pinned "+PINNED[i.type]+".");markCanvas()}
+    paintNudge()},
+  canvasError:function(code){toast(code==="canvas_full"?"The canvas is full. Remove something first.":"That didn't save. Try again.")},
+  since:function(){var e=$("#since");if(e)e.value=HumRoom.canvas.since()||""},
   gone:leave,
   doubt:function(){fetch("/api/me",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(m){if(m.signedIn===false||(m.signedIn&&!(m.couple&&m.couple.paired)))leave()}).catch(function(){})}
 };
+var PINNED={photo:"a photo",video:"a video",note:"a memory",reminder:"a reminder",sticker:"a sticker"};
+/* what the partner pinned since this phone last looked */
+function markCanvas(){try{localStorage.setItem("humdum-cv-seen",String(Date.now()))}catch(e){}}
+function newPins(){var t=+(localStorage.getItem("humdum-cv-seen")||0),n=t?HumRoom.canvas.items().filter(function(i){return i.by!==ME.user.id&&i.at>t}):[];markCanvas();return n}
+function nKey(){return NUD.map(function(n){return n.t||n.j}).join("|")}
+function paintNudge(){var o=nKey();NUD=nudges();if(nKey()!==o){nIdx=0;var b=$("#nin");if(b)b.innerHTML=nMsg(NUD[0])}}
 function boot(){
   $("#view").innerHTML='<div class="bootp" aria-label="Opening Humdum"><span class="brand"><i>HUM</i><i>DUM</i></span></div>';
   fetch("/api/me",{credentials:"same-origin"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(me){
@@ -399,6 +422,7 @@ function boot(){
     return HumRoom.start({me:me.user.id,partner:me.partner.id,couple:me.couple.id},ON).then(function(){
       ME=me;owned();favs();synced=me.settings&&Object.keys(me.settings).length?pickSynced():"";
       render();navShow();
+      var pins=newPins();if(pins.length)setTimeout(function(){toast(S.pt+" pinned "+(pins.length===1?PINNED[pins[0].type]:pins.length+" new things")+".")},900);
       var w=HumRoom.waiting();if(w)setTimeout(function(){if(!chatVisible())banner(w)},1200);
     });
   }).catch(function(){

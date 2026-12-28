@@ -8,12 +8,44 @@ var me,pt,H={},MSGS=[],BY={};          // messages, oldest first; BY: id -> mess
 var cursor=0,rev=0,seen=0,seenSent=0,older=true,loadingOlder=false;
 var ws=null,tries=0,timer=null,beat=null,lastHeard=0,wantOpen=false,hideTimer=null;
 var online=[],pulse={stickers:0,partnerFav:null,streak:0};
+/* the shared canvas: live items, what was removed in the last day, and changes not yet confirmed */
+var CV={items:{},removed:{},since:null},OPS=[],OPK="";
 var OUT=[],OUTK="",REACT={};            // unsent messages (survive a reload), unsent reactions
 
 function saveOut(){try{localStorage.setItem(OUTK,JSON.stringify(OUT))}catch(e){}}
 function call(n){if(H[n])H[n].apply(null,[].slice.call(arguments,1))}
 function send(o){if(ws&&ws.readyState===1){ws.send(JSON.stringify(o));return true}return false}
 function sort(){MSGS.sort(function(a,b){return (a.seq||Infinity)-(b.seq||Infinity)||a.at-b.at})}
+
+/* ---------- canvas ---------- */
+function saveOps(){try{localStorage.setItem(OPK,JSON.stringify(OPS))}catch(e){}}
+function cvPending(id){return OPS.some(function(o){return (o.item?o.item.id:o.id)===id})}
+/* do a change here at once, and keep sending it until the room confirms */
+function cvOp(o){
+  o.op=crypto.randomUUID();
+  /* a newer place or wording replaces one still waiting to go */
+  var w=OPS.filter(function(x){return !x.sent&&x.t===o.t&&x.id===o.id&&(o.t==="cv.move"||o.t==="cv.edit")})[0];if(w)OPS.splice(OPS.indexOf(w),1);
+  OPS.push(o);saveOps();cvFlush();
+}
+function cvFlush(){OPS.forEach(function(o){if(!o.sent){var x=Object.assign({},o);delete x.sent;if(send(x))o.sent=true}})}
+function cvAll(d){
+  CV.items={};CV.removed={};d.items.forEach(function(i){CV.items[i.id]=i});d.removed.forEach(function(i){CV.removed[i.id]=i});
+  /* anything still on its way stays as this phone shows it */
+  OPS.forEach(function(o){
+    if(o.t==="cv.add"){if(!CV.items[o.item.id]&&!CV.removed[o.item.id])CV.items[o.item.id]=cvLocal(o.item)}
+    else{var i=CV.items[o.id];if(!i)return;if(o.t==="cv.move")["x","y","w","rot","z"].forEach(function(k){i[k]=o[k]});if(o.t==="cv.edit")i.data=o.data;if(o.t==="cv.del"){delete CV.items[o.id];CV.removed[o.id]=i}}});
+  if(d.since!==undefined)CV.since=d.since;
+  call("canvas","all")}
+function cvLocal(i){return Object.assign({by:me,at:Date.now(),expiresAt:i.media?Date.now()+60*864e5:null,removedAt:null,media:null},i)}
+function cvTell(d,mine){
+  var id=d.item?d.item.id:d.id;
+  if(!mine&&cvPending(id)&&d.t!=="cv.erased")return; /* this phone has a later say on its way */
+  if(d.t==="cv.item"){
+    if(d.item.removedAt){delete CV.items[id];CV.removed[id]=d.item;call("canvas","gone",id,mine)}
+    else{delete CV.removed[id];CV.items[id]=d.item;call("canvas",d.fresh?"new":"item",id,mine)}}
+  else if(d.t==="cv.move"){var i=CV.items[id];if(i){["x","y","w","rot","z"].forEach(function(k){i[k]=d[k]});if(!mine)call("canvas","move",id)}}
+  else if(d.t==="cv.erased"){delete CV.items[id];delete CV.removed[id];call("canvas","gone",id,mine)}
+}
 
 /* server message -> the shape the screen draws: {id,who,t|k,at,re} */
 function shape(m){
@@ -54,6 +86,16 @@ function onData(d){
       var m=setReact(d.id,d.who===me?"me":"pt",d.k);if(m)call("react",m,d.who===me?"me":"pt",d.k);return}
     case "typing":if(d.who!==me)call("typing");return;
     case "seen":seen=Math.max(seen,d.seq);seenSent=Math.max(seenSent,d.seq);call("seen");return;
+    case "cv.all":cvAll(d);return;
+    case "cv.item":case "cv.move":case "cv.erased":cvTell(d,false);return;
+    case "cv.ok":{
+      var had=OPS.filter(function(o){return o.op===d.op})[0];if(!had)return;
+      OPS.splice(OPS.indexOf(had),1);saveOps();
+      var oid=had.item?had.item.id:had.id;
+      if(d.error){if(d.error!=="gone")call("canvasError",d.error);if(!cvPending(oid))send({t:"cv.all"});return}
+      if(d.tell&&!cvPending(oid))cvTell(d.tell,true);
+      return}
+    case "since":CV.since=d.date;call("since");return;
     case "name":call("name",d.who===me?"me":"pt",d.name);return;
     case "error":{
       OUT=OUT.filter(function(x){return x.cid!==d.clientId});saveOut();
@@ -71,6 +113,7 @@ function connect(){
     send({t:"sync",afterSeq:cursor,afterRev:rev});
     OUT.forEach(function(x){send({t:"msg",clientId:x.cid,kind:x.kind,body:x.body})});
     Object.keys(REACT).forEach(function(id){send({t:"react",id:id,k:REACT[id]})});
+    OPS.forEach(function(o){o.sent=false});cvFlush();send({t:"cv.all"});
     if(seen>seenSent&&send({t:"seen",seq:seen}))seenSent=seen;
     call("link",true);
     clearInterval(beat);beat=setInterval(function(){
@@ -102,10 +145,13 @@ addEventListener("online",function(){if(me&&wantOpen){tries=0;if(!ws)connect()}}
 window.HumRoom={
   /* opts: {me,partner,couple} ids. Resolves once the latest messages are in. */
   start:function(opts,handlers){
-    me=opts.me;pt=opts.partner;H=handlers;OUTK="humdum-out-"+opts.couple+"-"+me;
+    me=opts.me;pt=opts.partner;H=handlers;OUTK="humdum-out-"+opts.couple+"-"+me;OPK="humdum-cvout-"+opts.couple+"-"+me;
+    try{OPS=JSON.parse(localStorage.getItem(OPK))||[]}catch(e){OPS=[]}
+    OPS.forEach(function(o){o.sent=false});
     try{OUT=JSON.parse(localStorage.getItem(OUTK))||[]}catch(e){OUT=[]}
     return fetch("/api/room/open",{credentials:"same-origin"}).then(function(r){if(!r.ok)throw new Error("open "+r.status);return r.json()}).then(function(d){
       d.messages.slice().reverse().forEach(take);
+      d.canvas.since=d.since;cvAll(d.canvas);
       cursor=d.messages.length?d.messages[0].seq:0;rev=d.rev;seen=seenSent=d.seen;pulse=d.pulse;older=d.messages.length===50;
       OUT.forEach(function(x){var m={id:x.cid,cid:x.cid,who:"me",at:x.at,pend:true};m[x.kind==="sticker"?"k":"t"]=x.body;BY[m.id]=m;MSGS.push(m)});
       sort();wantOpen=true;connect();
@@ -140,6 +186,20 @@ window.HumRoom={
   linked:function(){return !!(ws&&ws.readyState===1)},
   partnerHere:function(){return online.indexOf(pt)>-1},
   pulse:function(){return pulse},
+  canvas:{
+    me:function(){return me},
+    items:function(){return Object.keys(CV.items).map(function(k){return CV.items[k]})},
+    removed:function(){return Object.keys(CV.removed).map(function(k){return CV.removed[k]}).filter(function(i){return Date.now()-i.removedAt<864e5}).sort(function(a,b){return b.removedAt-a.removedAt})},
+    get:function(id){return CV.items[id]},
+    add:function(i){var o=JSON.parse(JSON.stringify(i));CV.items[i.id]=cvLocal(o);cvOp({t:"cv.add",item:o});return CV.items[i.id]},
+    edit:function(id,data){var i=CV.items[id];if(!i)return;i.data=data;cvOp({t:"cv.edit",id:id,data:data})},
+    move:function(id,p){var i=CV.items[id];if(!i)return;Object.assign(i,p);cvOp(Object.assign({t:"cv.move",id:id},p))},
+    del:function(id){var i=CV.items[id];if(!i)return;delete CV.items[id];i.removedAt=Date.now();CV.removed[id]=i;cvOp({t:"cv.del",id:id})},
+    undo:function(id){var i=CV.removed[id];if(!i)return;delete CV.removed[id];i.removedAt=null;CV.items[id]=i;cvOp({t:"cv.undo",id:id})},
+    erase:function(id){delete CV.removed[id];cvOp({t:"cv.del",id:id,forGood:true})},
+    since:function(){return CV.since},
+    setSince:function(d){CV.since=d;send({t:"since",date:d})}
+  },
   track:function(type){send({t:"track",type:type})},
   stop:function(){wantOpen=false;clearTimeout(timer);clearInterval(beat);if(ws){ws.onclose=null;ws.close(1000);ws=null}}
 };

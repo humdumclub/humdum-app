@@ -74,3 +74,12 @@ people are paired it sends them to `/app` (`public/app.html`).
 - `public/app/usapps.js`, `public/nightschool`, `public/adjust`: activities that work today
 
 Activities marked `soon` in `app.js` are waiting for their shared state on the server.
+
+## Canvas and media
+
+- `src/canvas.ts`: what is pinned where, the media ledger and its clocks (24-hour undo, 60-day life, 40 MB per couple). Tested on its own in `test/canvas.mjs`
+- `src/routes/media.ts`: upload and view. Files sit in R2 under `c/<coupleId>/<mediaId>` and only that couple can open them
+- `public/app/scrap.js`: the canvas, sticker tray, text stickers and story maker
+- `client/video.ts`: shrinks video on the phone. After changing it, run `npm run build:video` and commit `public/app/video.js`
+
+The room's alarm erases what is due, so no scheduled job is needed. After an unlink the canvas is unreachable and erased 30 days later.

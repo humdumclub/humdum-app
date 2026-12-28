@@ -4,6 +4,7 @@
 // into D1 for analytics. It never sees anyone outside the couple: the Worker
 // checks the session and membership before forwarding a connection here.
 import { DurableObject } from "cloudflare:workers";
+import { Canvas } from "./canvas";
 import type { Env } from "./env";
 import { istDay } from "./lib/util";
 
@@ -35,11 +36,15 @@ const ROLLUP_EVERY_MS = 60 * 60 * 1000; // flush daily counts to D1 hourly
 
 export class CoupleRoom extends DurableObject<Env> {
   private sql: SqlStorage;
+  private canvas!: Canvas;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    ctx.blockConcurrencyWhile(async () => this.migrate());
+    ctx.blockConcurrencyWhile(async () => {
+      this.migrate();
+      this.canvas = new Canvas(this.sql);
+    });
     // Answer keep-alive pings without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
   }
@@ -94,7 +99,21 @@ export class CoupleRoom extends DurableObject<Env> {
   }
 
   private async ensureAlarm() {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + ROLLUP_EVERY_MS);
+    await this.wakeBy(Date.now() + ROLLUP_EVERY_MS);
+  }
+
+  /** There is one alarm per room: keep the earliest reason to wake. */
+  private async wakeBy(at: number | null) {
+    if (at === null) return;
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || set > at) await this.ctx.storage.setAlarm(Math.max(at, Date.now() + 1000));
+  }
+
+  private meta(key: string): string | null {
+    return this.sql.exec<{ value: string }>("select value from meta where key = ?", key).toArray()[0]?.value ?? null;
+  }
+  private setMeta(key: string, value: string) {
+    this.sql.exec("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value", key, value);
   }
 
   private broadcast(payload: unknown, except?: WebSocket) {
@@ -309,6 +328,28 @@ export class CoupleRoom extends DurableObject<Env> {
         this.bump(`app_${msg.type}`);
         return this.ensureAlarm();
       }
+      case "cv.all":
+        return ws.send(JSON.stringify({ t: "cv.all", ...this.canvas.all(), since: this.meta("since") }));
+      case "cv.add":
+      case "cv.edit":
+      case "cv.move":
+      case "cv.del":
+      case "cv.undo": {
+        const op = typeof msg.op === "string" ? msg.op.slice(0, 64) : "";
+        const r = this.canvas.apply(me, msg);
+        if (r.metric) this.bump(r.metric);
+        // Others hear it before the sender is told it's done, so both phones settle on the same order.
+        if (r.tell) this.broadcast(r.tell, ws);
+        ws.send(JSON.stringify({ t: "cv.ok", op, error: r.error, tell: r.error ? undefined : r.tell }));
+        if (r.metric) await this.ensureAlarm();
+        return this.wakeBy(this.canvas.nextDue());
+      }
+      case "since": {
+        // The day they got together, shared by both.
+        if (typeof msg.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(msg.date)) return;
+        this.setMeta("since", msg.date);
+        return this.broadcast({ t: "since", date: msg.date });
+      }
       case "typing":
         return this.broadcast({ t: "typing", who: me }, ws);
       default:
@@ -338,6 +379,8 @@ export class CoupleRoom extends DurableObject<Env> {
       rev: this.lastRev(),
       seen: this.seenSeq(userId),
       pulse: this.pulse(userId),
+      canvas: this.canvas.all(),
+      since: this.meta("since"),
     };
   }
 
@@ -374,6 +417,27 @@ export class CoupleRoom extends DurableObject<Env> {
     this.broadcast({ t: "activity", actor, type });
   }
 
+  // ----- Photos and videos: the Worker stores the file, the room keeps the ledger -----
+
+  async reserveMedia(m: { id: string; by: string; kind: "photo" | "video"; mime: string; bytes: number }) {
+    const ok = this.canvas.reserve(m);
+    await this.wakeBy(this.canvas.nextDue());
+    return ok;
+  }
+  async mediaReady(id: string) {
+    this.canvas.ready(id);
+  }
+  async dropMedia(id: string) {
+    this.canvas.drop(id);
+  }
+
+  /** The couple unlinked: the canvas is kept, unreachable, for 30 days and then erased. */
+  async archive() {
+    this.setMeta("erase_at", String(Date.now() + 30 * DAY));
+    await this.wakeBy(Date.now() + 30 * DAY);
+    await this.closeAll("unlinked");
+  }
+
   /** Close every socket, e.g. after the couple unlinks. */
   async closeAll(reason: string) {
     for (const ws of this.ctx.getWebSockets()) {
@@ -385,9 +449,22 @@ export class CoupleRoom extends DurableObject<Env> {
     }
   }
 
-  // ----- Hourly rollup of daily counts into D1 -----
+  private async eraseDue() {
+    const now = Date.now();
+    const coupleId = this.coupleId();
+    const eraseAt = Number(this.meta("erase_at") ?? 0);
+    const { erased, files } = eraseAt && eraseAt <= now ? { erased: [], files: this.canvas.wipe() } : this.canvas.due(now);
+    for (const id of erased) this.broadcast({ t: "cv.erased", id });
+    if (!coupleId || !files.length) return;
+    // The ledger row goes only after the file is really gone, so a failed delete is retried.
+    await this.env.MEDIA.delete(files.map((id) => `c/${coupleId}/${id}`));
+    for (const id of files) this.canvas.drop(id);
+  }
+
+  // ----- Alarm: erase what's due, and roll daily counts up into D1 -----
 
   async alarm() {
+    await this.eraseDue();
     const coupleId = this.coupleId();
     const rows = this.sql.exec<{ day: string; metric: string; n: number }>("select day, metric, n from daily").toArray();
     if (coupleId && rows.length) {
@@ -404,6 +481,9 @@ export class CoupleRoom extends DurableObject<Env> {
     }
     // Keep rolling up while the couple is active today.
     const today = this.sql.exec<{ c: number }>("select count(*) as c from daily").one().c;
-    if (today > 0) await this.ctx.storage.setAlarm(Date.now() + ROLLUP_EVERY_MS);
+    if (today > 0) await this.wakeBy(Date.now() + ROLLUP_EVERY_MS);
+    await this.wakeBy(this.canvas.nextDue());
+    const eraseAt = Number(this.meta("erase_at") ?? 0);
+    if (eraseAt > Date.now()) await this.wakeBy(eraseAt);
   }
 }

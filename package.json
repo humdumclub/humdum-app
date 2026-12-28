@@ -7,8 +7,9 @@
     "db:migrate:local": "wrangler d1 migrations apply humdum-testapp --local",
     "db:migrate:remote": "wrangler d1 migrations apply humdum-testapp --remote",
     "deploy": "wrangler d1 migrations apply humdum-testapp --remote && wrangler deploy",
-    "test": "node test/flow.mjs",
-    "auth:schema": "node scripts/gen-auth-schema.mjs > migrations/0001_auth.sql"
+    "test": "node test/canvas.mjs && node test/flow.mjs",
+    "auth:schema": "node scripts/gen-auth-schema.mjs > migrations/0001_auth.sql",
+    "build:video": "esbuild client/video.ts --bundle --minify --format=esm --target=es2022 --outfile=public/app/video.js"
   },
   "dependencies": {
     "better-auth": "^1.7.32",
@@ -17,6 +18,8 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
+    "esbuild": "^0.28.2",
+    "mediabunny": "^1.66.8",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0",
