@@ -104,7 +104,7 @@ dec.setAuthTag(body.subarray(-16));
 const plain = Buffer.concat([dec.update(body.subarray(0, -16)), dec.final()]);
 check("the phone can read the notification", sealed[20] === 65 && plain.at(-1) === 2 && plain.subarray(0, -1).toString() === '{"title":"hello"}', plain.toString());
 const live = {}, ok = (u) => M.allowedEndpoint(live, u);
-check("only real push services are ever called", ok("https://fcm.googleapis.com/fcm/send/x") && ok("https://web.push.apple.com/x") && ok("https://wns2-pn1p.notify.windows.com/w/?token=x") && !ok("http://fcm.googleapis.com/x") && !ok("https://127.0.0.1/x") && !ok("http://127.0.0.1/x") && !ok("https://evil.com/fcm.googleapis.com") && !ok("https://fcm.googleapis.com.evil.com/") && !ok("https://a@fcm.googleapis.com/") && !ok("https://evilpush.apple.com/"));
+check("only real push services are ever called", ok("https://fcm.googleapis.com/fcm/send/x") && ok("https://jmt17.google.com/fcm/send/x") && ok("https://web.push.apple.com/x") && ok("https://wns2-pn1p.notify.windows.com/w/?token=x") && !ok("http://fcm.googleapis.com/x") && !ok("https://127.0.0.1/x") && !ok("http://127.0.0.1/x") && !ok("https://evil.com/fcm.googleapis.com") && !ok("https://fcm.googleapis.com.evil.com/") && !ok("https://a@fcm.googleapis.com/") && !ok("https://evilpush.apple.com/"));
 
 console.log(failures ? `\n${failures} care check(s) failed` : "\nAll care checks passed");
 process.exit(failures ? 1 : 0);

@@ -3,11 +3,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppVars, Env } from "../env";
+import { QUIET, quietUntil, type Quiet } from "../care";
 import { sendAdminEmail } from "../email";
 import { activeCouple, keepable, unlink } from "../lib/couple";
 import { newId } from "../lib/util";
 import { allowedEndpoint, notify, publicKey, subId } from "../push";
 import { requireUser } from "./guards";
+import { readSettings } from "./settings";
 
 export const care = new Hono<{ Bindings: Env; Variables: AppVars }>();
 const room = (env: Env, coupleId: string) => env.ROOM.get(env.ROOM.idFromName(coupleId));
@@ -26,7 +28,9 @@ care.post("/push/on", requireUser, async (c) => {
     })
     .safeParse(await c.req.json().catch(() => null));
   if (!body.success || !allowedEndpoint(c.env, body.data.endpoint)) {
-    return c.json({ error: "bad_browser", message: "This browser's notifications aren't supported yet." }, 400);
+    const host = body.success ? new URL(body.data.endpoint).hostname : "unreadable";
+    console.warn("push address refused", host);
+    return c.json({ error: "bad_browser", message: `This browser's notification service isn't supported yet (${host}).` }, 400);
   }
   const user = c.get("user")!;
   const { endpoint, keys, hello } = body.data;
@@ -38,8 +42,11 @@ care.post("/push/on", requireUser, async (c) => {
     ).bind(await subId(endpoint), user.id, endpoint, keys.p256dh, keys.auth, Date.now()),
     c.env.DB.prepare("delete from push_sub where user_id = ?1 and id not in (select id from push_sub where user_id = ?1 order by created_at desc limit ?2)").bind(user.id, PHONES),
   ]);
-  if (hello) await notify(c.env, user.id, { title: "Notifications are on", go: "us", tag: "hello" });
-  return c.json({ ok: true });
+  if (!hello) return c.json({ ok: true });
+  // Try this phone straight away, and say how it went.
+  const r = await notify(c.env, user.id, { title: "Notifications are on", go: "us", tag: "hello" }, await subId(endpoint));
+  const quiet: Quiet = { ...QUIET, ...((await readSettings(c.env, user.id)).settings.quiet ?? {}) };
+  return c.json({ ok: true, sent: r.sent, why: r.why, quiet: quietUntil(quiet, Date.now()) ? quiet.to : null });
 });
 
 care.post("/push/off", requireUser, async (c) => {

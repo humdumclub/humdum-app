@@ -3,7 +3,7 @@
 // then `npm test`. Emails are read from dev.log instead of being sent.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { createECDH, randomBytes } from "node:crypto";
+import { createECDH, createPublicKey, randomBytes, verify } from "node:crypto";
 import WebSocket from "ws";
 
 const BASE = process.env.BASE ?? "http://localhost:8787";
@@ -253,6 +253,15 @@ check("a made-up push service is refused", r.status === 400, r.json);
 await api("/api/settings", { method: "POST", cookie: b.cookie, body: { quiet: { on: false, from: "23:00", to: "07:00" } } });
 r = await api("/api/push/on", { method: "POST", cookie: b.cookie, body: { ...subFor("b"), hello: true } });
 check("turning it on sends a hello", r.json?.ok && pushes.length === 1 && pushes[0].enc === "aes128gcm" && /^vapid t=/.test(pushes[0].auth), pushes.length);
+check("and says it went", r.json.sent === 1 && r.json.quiet === null, r.json);
+{
+  // The push service checks our signature with the key the phone was given.
+  const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(pushes[0].auth);
+  const [h, p, sig] = jwt.split("."), raw = Buffer.from(k, "base64url");
+  const key = createPublicKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33).toString("base64url") } });
+  const claims = JSON.parse(Buffer.from(p, "base64url"));
+  check("the signature is good", verify("sha256", Buffer.from(`${h}.${p}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url")) && claims.aud === "http://127.0.0.1:8799" && claims.exp > Date.now() / 1000 && claims.exp < Date.now() / 1000 + 86400, claims);
+}
 pushes.length = 0;
 chat(sa, "while you look");
 await sleep(400);

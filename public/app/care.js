@@ -20,14 +20,14 @@ function subscribe(hello){
       if(s&&s.options.applicationServerKey&&b64(s.options.applicationServerKey)!==key)return s.unsubscribe().then(function(){return null});
       return s}).then(function(s){return s||pm.subscribe({userVisibleOnly:true,applicationServerKey:bytes(key)})})
   }).then(function(s){var j=s.toJSON();return post("/api/push/on",{endpoint:j.endpoint,keys:{p256dh:j.keys.p256dh,auth:j.keys.auth},hello:!!hello})})
-  .then(function(r){if(!r.okHttp){var e=new Error("server");e.say=r.message;throw e}flag("1")})}
+  .then(function(r){if(!r.okHttp){var e=new Error("server");e.say=r.message;e.code=r.error;throw e}flag("1");return r})}
 window.HumPush={
   /* on | off | blocked | home (iPhone: only from the Home Screen) | none */
   state:function(){if(!can)return iOS&&!navigator.standalone?"home":"none";if(Notification.permission==="denied")return "blocked";return Notification.permission==="granted"&&flag()?"on":"off"},
   on:function(){return Notification.requestPermission().then(function(p){if(p!=="granted")throw new Error("blocked");return subscribe(true)})},
   off:function(){flag("");if(!can)return Promise.resolve();return navigator.serviceWorker.getRegistration().then(function(r){return r&&r.pushManager.getSubscription()}).then(function(s){if(!s)return;return post("/api/push/off",{endpoint:s.endpoint}).then(function(){return s.unsubscribe()})})},
   /* browsers change their address now and then, so tell the server again when the app opens */
-  refresh:function(){if(this.state()==="on")subscribe(false).catch(function(){})}
+  refresh:function(){if(this.state()==="on")subscribe(false).catch(function(e){if(e&&e.code==="bad_browser")flag("")})}
 };
 
 /* ---------- a zip file, made on the phone ---------- */

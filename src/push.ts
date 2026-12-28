@@ -39,7 +39,9 @@ export function allowedEndpoint(env: Env, url: string): boolean {
   const h = u.hostname;
   return (
     h === "fcm.googleapis.com" ||
-    h === "updates.push.services.mozilla.com" ||
+    // The same Google service under another name; Chromium browsers other than stable Chrome can be given it.
+    h === "jmt17.google.com" ||
+    h.endsWith(".push.services.mozilla.com") ||
     h.endsWith(".push.apple.com") ||
     h.endsWith(".notify.windows.com")
   );
@@ -111,11 +113,12 @@ export async function subId(endpoint: string) {
 }
 
 /** Send to every browser this person has switched on. Browsers that are gone are forgotten. */
-export async function notify(env: Env, userId: string, note: Note): Promise<number> {
-  const { results } = await env.DB.prepare("select id, endpoint, p256dh, auth from push_sub where user_id = ?")
-    .bind(userId)
+export async function notify(env: Env, userId: string, note: Note, only?: string): Promise<{ sent: number; why: string[] }> {
+  const { results } = await env.DB.prepare("select id, endpoint, p256dh, auth from push_sub where user_id = ?1 and (?2 is null or id = ?2)")
+    .bind(userId, only ?? null)
     .all<{ id: string; endpoint: string; p256dh: string; auth: string }>();
   let sent = 0;
+  const why: string[] = [];
   await Promise.all(
     results.map(async (s) => {
       try {
@@ -135,12 +138,16 @@ export async function notify(env: Env, userId: string, note: Note): Promise<numb
         });
         if (res.status === 404 || res.status === 410) await env.DB.prepare("delete from push_sub where id = ?").bind(s.id).run();
         else if (res.ok) sent++;
-        else console.warn("push refused", res.status, new URL(s.endpoint).hostname);
-        await res.body?.cancel();
+        if (!res.ok) {
+          why.push(String(res.status));
+          // Push services explain themselves in the body; it holds nothing of the couple's.
+          console.warn("push refused", res.status, new URL(s.endpoint).hostname, (await res.text()).slice(0, 200));
+        } else await res.body?.cancel();
       } catch (err) {
-        console.warn("push failed", err instanceof Error ? err.name : "error");
+        why.push(err instanceof Error ? err.name : "error");
+        console.warn("push failed", err);
       }
     }),
   );
-  return sent;
+  return { sent, why };
 }

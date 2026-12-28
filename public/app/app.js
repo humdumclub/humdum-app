@@ -26,8 +26,8 @@ function applyTheme(){var h=new Date().getHours(),dusk=S.theme==="dusk"||(S.them
   var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=getComputedStyle(d).getPropertyValue("--bg").trim()}
 var tt;
 /* a line at the bottom; with `undo`, a button to take it back */
-function toast(m,undo){var t=$("#toast");t.innerHTML='<div'+(undo?' class="tundo"':'')+'>'+esc(m)+(undo?'<button type="button">Undo</button>':'')+'</div>';if(undo)t.querySelector("button").onclick=function(){t.innerHTML="";undo()};
-  clearTimeout(tt);tt=setTimeout(function(){t.innerHTML=""},undo?5000:2400)}
+function toast(m,undo,ms){var t=$("#toast");t.innerHTML='<div'+(undo?' class="tundo"':'')+'>'+esc(m)+(undo?'<button type="button">Undo</button>':'')+'</div>';if(undo)t.querySelector("button").onclick=function(){t.innerHTML="";undo()};
+  clearTimeout(tt);tt=setTimeout(function(){t.innerHTML=""},ms||(undo?5000:2400))}
 
 /* ---------- icons ---------- */
 var IC={
@@ -317,7 +317,7 @@ function sheetHtml(){
    '<div class="sec"><span class="k">Look and sound</span><div class="lookrow"><div class="tog" role="group" aria-label="Theme">'+[["auto","Auto"],["dawn","Light"],["dusk","Dark"],["custom","Custom"]].map(function(t){return t[0]==="custom"?'<button data-act="themestore" aria-haspopup="dialog">Custom</button>':'<button data-act="theme" data-v="'+t[0]+'" aria-pressed="'+(S.theme===t[0])+'">'+t[1]+'</button>'}).join("")+'</div>'+
    '<button class="musicb'+(S.music?" on":"")+'" data-act="music" role="switch" aria-checked="'+!!S.music+'" aria-label="Background music" title="'+(S.music?"Music is on":"Music is off")+'">'+(S.music?IC.note:IC.noteOff)+'<i class="eq" aria-hidden="true"><b></b><b></b><b></b><b></b></i></button></div></div>'+
    '<div class="sec"><span class="k">Handedness</span><div class="tog" role="group" aria-label="Handedness">'+[["l","Left"],["r","Right"]].map(function(h){return '<button data-act="hand" data-v="'+h[0]+'" aria-pressed="'+((S.hand||"r")===h[0])+'">'+h[1]+'</button>'}).join("")+'</div></div>'+
-   '<div class="sec"><span class="k">Notifications</span><div class="tog" role="group" aria-label="Notifications on this phone">'+[["on","On"],["off","Off"]].map(function(t){return '<button data-act="push" data-v="'+t[0]+'" aria-pressed="'+((HumPush.state()==="on"?"on":"off")===t[0])+'">'+t[1]+'</button>'}).join("")+'</div></div>'+
+   '<div class="sec"><span class="k">Notifications</span><div class="tog" role="group" aria-label="Notifications on this phone">'+[["on","On"],["off","Off"]].map(function(t){return '<button data-act="push" data-v="'+t[0]+'" aria-pressed="'+((HumPush.state()==="on"?"on":"off")===t[0])+'">'+t[1]+'</button>'}).join("")+(HumPush.state()==="on"?'<button data-act="pushtest">Test</button>':'')+'</div></div>'+
    '<div class="sec"><span class="k">Quiet hours</span><div class="qrow"><div class="tog" role="group" aria-label="Quiet hours">'+[["on","On"],["off","Off"]].map(function(t){return '<button data-act="quiet" data-v="'+t[0]+'" aria-pressed="'+(quiet().on===(t[0]==="on"))+'">'+t[1]+'</button>'}).join("")+'</div>'+
     (quiet().on?'<span class="qt"><input class="input" type="time" id="qfrom" value="'+quiet().from+'" aria-label="Quiet from"><i>to</i><input class="input" type="time" id="qto" value="'+quiet().to+'" aria-label="Quiet until"></span>':'')+'</div></div>'+
    '<div class="sec"><span class="k">Your data</span><div class="drow"><button class="btn sm ghost" data-act="keep">Save my things</button><button class="btn sm ghost" data-act="report">Report a problem</button><button class="btn sm ghost" data-act="unlink">Unlink</button><button class="btn sm ghost" data-act="delme">Delete my account</button></div></div>'+
@@ -375,6 +375,7 @@ document.addEventListener("click",function(e){
    case "themestore":S.sheet=false;render();openStore();return;
    case "quick":S.quick=!S.quick;if(!S.quick)S.stkOpen=false;render();return;
    case "signout":signOut();return;
+   case "pushtest":pushOn();return;
    case "push":if(v==="on")pushOn();else HumPush.off().then(render,function(){toast("That didn\u2019t work. Try again.")});return;
    case "quiet":S.quiet=Object.assign({},quiet(),{on:v==="on"});render();return;
    case "keep":keepSheet();return;
@@ -448,7 +449,8 @@ function pushOn(){
   if(s==="home"){toast("Add Humdum to your Home Screen, then turn this on there.");return}
   if(s==="none"){toast("This browser can\u2019t show notifications.");return}
   if(s==="blocked"){toast("Notifications are blocked for Humdum in your browser\u2019s settings.");return}
-  HumPush.on().then(render,function(e){render();toast(e&&e.message==="blocked"?"Notifications stayed off.":(e&&e.say)||"That didn\u2019t work. Try again.")})}
+  HumPush.on().then(function(r){render();
+    toast(!r.sent?"The test didn\u2019t go through ("+((r.why||[])[0]||"no answer")+"). Try Off, then On.":r.quiet?"Test sent. The rest waits until quiet hours end at "+HumCal.clk(r.quiet)+".":"Test sent. If nothing shows, allow notifications for this browser in your phone\u2019s settings.",null,6000)},function(e){render();toast(e&&e.message==="blocked"?"Notifications stayed off.":(e&&e.say)||"That didn\u2019t work. Try again.")})}
 function ask(title,body){return API.sheet('<div class="axs-hd"><b>'+title+'</b></div>'+body)}
 function keepSheet(){
   var m=ask("Save my things",'<p class="cpar">A zip file with everything you added: messages, photos, plans, letters and notes.</p><button class="btn" id="kpgo">Save to this phone</button>'),b=$("#kpgo",m);
