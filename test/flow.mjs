@@ -128,6 +128,14 @@ r = await api(`/api/pair/${token}`);
 check("a used partner link is no longer valid", r.json?.valid === false, r.json);
 
 // Live chat between A and B, with retry safety.
+let gated = false;
+try { await openSocket(a.cookie); } catch (e) { gated = /403/.test(e.message); }
+check("the room stays shut until 18+ is confirmed", gated);
+r = await api("/api/profile/adult", { method: "POST", cookie: a.cookie, body: { adult: false } });
+check("18+ can't be confirmed with a no", r.status === 400, r.json);
+for (const who of [a, b]) await api("/api/profile/adult", { method: "POST", cookie: who.cookie, body: { adult: true } });
+r = await api("/api/me", { cookie: a.cookie });
+check("18+ confirmation is remembered", r.json?.adult === true, r.json);
 const sa = await openSocket(a.cookie);
 const sb = await openSocket(b.cookie);
 await sleep(300);
@@ -140,6 +148,40 @@ check("B receives A's messages live", gotB.some((m) => m.m.body === "hi from A")
 check("a retried message isn't duplicated", gotB.filter((m) => m.m.clientId === "c1").length === 1, gotB);
 r = await api("/api/room/messages", { cookie: b.cookie });
 check("history returns both messages", r.json?.messages?.length === 2, r.json);
+
+// Reactions, read position, counts and settings.
+const first = r.json.messages.find((m) => m.kind === "text");
+sb.ws.send(JSON.stringify({ t: "react", id: first.id, k: "hug" }));
+sb.ws.send(JSON.stringify({ t: "react", id: first.id, k: "<b>" })); // ignored
+await sleep(300);
+const re = sa.inbox.filter((m) => m.t === "react");
+check("A sees B's reaction live, and bad stickers are ignored", re.length === 1 && re[0].k === "hug" && re[0].id === first.id, re);
+r = await api("/api/room/open", { cookie: a.cookie });
+check("opening the app returns messages, reactions and counts",
+  r.json?.messages?.find((m) => m.id === first.id)?.re && r.json.pulse?.stickers === 1 && r.json.seen === 0, r.json);
+sb.ws.send(JSON.stringify({ t: "react", id: first.id, k: null }));
+sb.ws.send(JSON.stringify({ t: "seen", seq: 999 }));
+await sleep(300);
+sa.inbox.length = 0;
+sa.ws.send(JSON.stringify({ t: "sync", afterSeq: 2, afterRev: 1 }));
+await sleep(300);
+const caught = sa.inbox.find((m) => m.t === "sync");
+check("a phone that was away learns a reaction was removed", caught?.reactions?.length === 1 && caught.reactions[0].k === null, caught);
+r = await api("/api/room/open", { cookie: b.cookie });
+check("read position is saved, capped at the last message", r.json?.seen === 2, r.json?.seen);
+check("the partner is never told what was read", !sa.inbox.some((m) => m.t === "seen"));
+sb.ws.send(JSON.stringify({ t: "msg", clientId: "c1", kind: "text", body: "hijack" }));
+await sleep(300);
+check("a message id can't be reused by the partner", sb.inbox.some((m) => m.t === "error" && m.code === "bad_id"));
+await api("/api/settings", { method: "POST", cookie: a.cookie, body: { theme: "dusk", favs: ["love", "say:gm"] } });
+await api("/api/settings", { method: "POST", cookie: a.cookie, body: { hand: "l" } });
+r = await api("/api/me", { cookie: a.cookie });
+check("settings merge and come back", r.json?.settings?.theme === "dusk" && r.json.settings.hand === "l" && r.json.settings.favs.length === 2, r.json?.settings);
+r = await api("/api/settings", { method: "POST", cookie: a.cookie, body: { admin: true } });
+check("unknown settings are refused", r.status === 400, r.json);
+await api("/api/profile/name", { method: "POST", cookie: b.cookie, body: { name: "Sonia" } });
+await sleep(200);
+check("a name change reaches the partner live", sa.inbox.some((m) => m.t === "name" && m.name === "Sonia"));
 
 // A signed-out or uncoupled person can't open a room.
 let refused = false;

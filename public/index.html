@@ -1,56 +1,53 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="dawn">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1b1430">
+<meta name="theme-color" content="#F7F8FC">
 <title>Humdum</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch.png">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/app/shell.css">
 <style>
-  :root { --purple:#7B3FE4; --pink:#E83E8C; --ink:#f5f1ff; --muted:#b9b0d6; --glass:rgba(255,255,255,.08); --line:rgba(255,255,255,.14); }
-  * { box-sizing:border-box; }
-  html,body { margin:0; min-height:100%; }
-  body { font-family:Rubik,system-ui,sans-serif; color:var(--ink); background:
-    radial-gradient(1200px 600px at 10% -10%, rgba(123,63,228,.45), transparent 60%),
-    radial-gradient(900px 500px at 110% 110%, rgba(232,62,140,.35), transparent 60%), #140f24;
-    display:flex; justify-content:center; padding:max(24px,env(safe-area-inset-top)) 18px 32px; }
-  main { width:100%; max-width:420px; }
-  .logo { font-weight:700; font-size:34px; letter-spacing:1px; text-align:center; margin:16px 0 28px; }
-  .hum { background:linear-gradient(90deg,#9b6bff,var(--purple)); -webkit-background-clip:text; color:transparent; }
-  .dum { background:linear-gradient(90deg,var(--pink),#ff7ab8); -webkit-background-clip:text; color:transparent; }
-  .card { background:var(--glass); border:1px solid var(--line); border-radius:24px; padding:24px; backdrop-filter:blur(18px);
-    box-shadow:0 20px 60px rgba(0,0,0,.35); }
-  h1 { font-size:22px; margin:0 0 8px; }
-  p { color:var(--muted); line-height:1.5; margin:0 0 16px; }
-  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
-  input { width:100%; padding:14px 16px; border-radius:14px; border:1px solid var(--line); background:rgba(0,0,0,.25);
-    color:var(--ink); font:inherit; font-size:16px; outline:none; }
-  input:focus { border-color:#9b6bff; }
-  button { width:100%; margin-top:14px; padding:15px; border:0; border-radius:999px; font:inherit; font-weight:700; font-size:16px;
-    color:#fff; background:linear-gradient(90deg,var(--purple),var(--pink)); cursor:pointer; }
-  button.ghost { background:transparent; border:1px solid var(--line); color:var(--ink); }
-  button:disabled { opacity:.55; }
-  .or { text-align:center; color:var(--muted); font-size:13px; margin:14px 0 0; }
-  .msg { margin-top:14px; font-size:14px; min-height:20px; }
-  .err { color:#ff9fc3; } .ok { color:#a8f0c6; }
-  .row { display:flex; gap:10px; } .row button { margin-top:10px; }
-  .chat { height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:6px 2px; margin:12px 0; }
-  .bubble { max-width:80%; padding:10px 14px; border-radius:18px; background:rgba(255,255,255,.1); word-wrap:break-word; }
-  .bubble.me { align-self:flex-end; background:linear-gradient(90deg,rgba(123,63,228,.8),rgba(232,62,140,.8)); }
-  .pill { display:inline-block; font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(255,255,255,.1); color:var(--muted); }
-  .link { word-break:break-all; font-size:13px; background:rgba(0,0,0,.25); padding:10px 12px; border-radius:12px; margin-top:10px; }
-  a { color:#c8b3ff; }
+  /* The front door: sign-in, name, pairing. Same look as the app inside. */
+  html,body { height:auto; min-height:100%; } body { overflow:auto; display:flex; justify-content:center; min-height:100dvh;
+    padding:max(24px,env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom)); }
+  body::before { z-index:-1; }
+  main { width:100%; max-width:400px; margin:auto; }
+  .brand { justify-content:center; font-size:38px; margin:0 0 26px; }
+  .card { display:grid; gap:12px; padding:24px 20px; border-radius:8px; background:var(--glass),rgb(255 255 255 / .22); box-shadow:var(--glassrim),0 10px 28px rgba(60,75,150,.1);
+    -webkit-backdrop-filter:blur(10px) saturate(1.4); backdrop-filter:blur(10px) saturate(1.4); }
+  :root[data-mode="dusk"] .card { background:var(--glass),rgb(255 255 255 / .04); }
+  h1 { font:700 23px/1.2 var(--f); letter-spacing:-.02em; } .card p { color:var(--mute); line-height:1.45; }
+  label { font:600 14px/1.2 var(--f); color:var(--mute); margin-bottom:-6px; }
+  .input { height:48px; border-radius:5px; }
+  .btn { min-height:48px; width:100%; }
+  .btn:not(.ghost) { background:linear-gradient(120deg,#7C3AED,#BE185D); color:#fff; box-shadow:none; }
+  .or { text-align:center; font-size:14px; }
+  .msg { font:500 14px/1.4 var(--f); min-height:0; } .msg:empty { display:none; }
+  .err { color:#B3123F; } .ok { color:#1C7A55; } :root[data-mode="dusk"] .err { color:#FFA9C6; } :root[data-mode="dusk"] .ok { color:#9FE8C4; }
+  .row { display:flex; gap:10px; }
+  .link { word-break:break-all; font-size:14px; padding:11px 12px; border-radius:5px; background:color-mix(in srgb,var(--fg) 7%,transparent); user-select:all; }
+  .adult { display:flex; align-items:center; gap:10px; margin:0; padding:6px 0; color:var(--fg); font-size:16px; font-weight:500; cursor:pointer; }
+  .adult input { width:22px; height:22px; accent-color:#7C3AED; margin:0; }
+  .foot { text-align:center; margin-top:18px; font-size:13px; color:var(--mute); } a { color:var(--accent-t); }
   .hidden { display:none; }
 </style>
 </head>
 <body>
 <main>
-  <div class="logo"><span class="hum">HUM</span><span class="dum">DUM</span></div>
-  <div class="card" id="view">Loading…</div>
-  <p style="text-align:center;margin-top:18px;font-size:12px">Invite-only test · 18+ · <a href="/admin" id="adminLink" class="hidden">Admin</a></p>
+  <div class="brand" role="img" aria-label="Humdum"><i>HUM</i><i>DUM</i></div>
+  <div class="card" id="view"><p>Loading…</p></div>
+  <p class="foot">Invite-only test · 18+<span id="adminLink" class="hidden"> · <a href="/admin">Invites</a></span></p>
 </main>
 
+<script>
+  /* light or dark by the clock, like the app */
+  (function(){var h=new Date().getHours(),d=document.documentElement,o={};try{o=JSON.parse(localStorage.getItem("humdum-app-1"))||{}}catch(e){}
+    if(o.theme==="dusk"||(o.theme!=="dawn"&&(h>=19||h<6))){d.setAttribute("data-mode","dusk")}})();
+</script>
 <script type="module">
 const $ = (s) => document.querySelector(s);
 const view = $("#view");
@@ -74,11 +71,11 @@ function say(el, text, kind = "err") { el.className = "msg " + kind; el.textCont
 // ----- Sign-in block, reused by every screen -----
 function signInBlock(returnTo, presetEmail = "") {
   return `
-    <button id="google">Continue with Google</button>
+    <button class="btn" id="google">Continue with Google</button>
     <p class="or">or get a sign-in link</p>
     <label for="email">Email</label>
-    <input id="email" type="email" autocomplete="email" inputmode="email" value="${esc(presetEmail)}" placeholder="you@example.com">
-    <button id="magic" class="ghost">Email me a link</button>
+    <input class="input" id="email" type="email" autocomplete="email" inputmode="email" value="${esc(presetEmail)}" placeholder="you@example.com">
+    <button class="btn ghost" id="magic">Email me a link</button>
     <div class="msg" id="smsg"></div>`;
 }
 function wireSignIn(returnTo) {
@@ -104,10 +101,10 @@ async function screenJoin(code) {
     <h1>You're invited</h1>
     <p>Humdum is in a small, invite-only test. Enter the email you'll sign in with to claim your place.</p>
     <label for="code">Invite code</label>
-    <input id="code" value="${esc(code)}" autocapitalize="characters" placeholder="HUM-XXXX-XXXX-XXXX">
+    <input class="input" id="code" value="${esc(code)}" autocapitalize="characters" placeholder="HUM-XXXX-XXXX-XXXX">
     <label for="cemail">Your email</label>
-    <input id="cemail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
-    <button id="claim">Claim my place</button>
+    <input class="input" id="cemail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+    <button class="btn" id="claim">Claim my place</button>
     <div class="msg" id="cmsg"></div>`;
   $("#claim").onclick = async () => {
     const email = $("#cemail").value.trim();
@@ -129,7 +126,7 @@ async function screenPair(token, me) {
   const whom = info.inviterName ? esc(info.inviterName) : "your partner";
   if (me.signedIn) {
     view.innerHTML = `<h1>${who} is waiting for you</h1><p>Join ${whom} to share your canvas, chat and garden.</p>
-      <button id="accept">Join ${whom}</button><div class="msg" id="amsg"></div>`;
+      <button class="btn" id="accept">Join ${whom}</button><div class="msg" id="amsg"></div>`;
     $("#accept").onclick = async () => {
       const r = await api("/api/pair/accept", { token });
       if (r.ok) { history.replaceState(null, "", "/"); route(); } else say($("#amsg"), r.message || "Couldn't join.");
@@ -139,8 +136,8 @@ async function screenPair(token, me) {
   view.innerHTML = `<h1>${who} invited you to Humdum</h1>
     <p>Enter the email you'll sign in with. New here? This is your way in.</p>
     <label for="pemail">Your email</label>
-    <input id="pemail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
-    <button id="pclaim">Continue</button><div class="msg" id="pmsg"></div>`;
+    <input class="input" id="pemail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+    <button class="btn" id="pclaim">Continue</button><div class="msg" id="pmsg"></div>`;
   $("#pclaim").onclick = async () => {
     const email = $("#pemail").value.trim();
     const r = await api("/api/pair/claim", { token, email });
@@ -160,28 +157,35 @@ function screenSignedOut() {
 
 function firstName(me) { return (me.user.name || "").trim().split(/\s+/)[0]; }
 
-function screenName(me, then) {
-  view.innerHTML = `<h1>What should we call you?</h1>
-    <p>Your partner sees this name on invites and in the app.</p>
-    <label for="nm">Your name</label>
-    <input id="nm" maxlength="40" autocomplete="given-name" value="${esc(me.user.name || "")}" placeholder="First name">
-    <button id="save">Continue</button><div class="msg" id="msg"></div>`;
-  $("#nm").focus();
+/** The two things we need from everyone: a name, and that they're an adult. */
+const ready = (me) => Boolean(firstName(me)) && me.adult;
+function screenAbout(me, then) {
+  const named = Boolean(firstName(me));
+  view.innerHTML = `<h1>${named ? `Hi ${esc(firstName(me))}` : "What should we call you?"}</h1>
+    ${named ? "" : `<label for="nm">Your name</label><input class="input" id="nm" maxlength="40" autocomplete="given-name" placeholder="First name">`}
+    ${me.adult ? "" : `<label class="adult"><input type="checkbox" id="adult">I'm 18 or older</label>`}
+    <button class="btn" id="save">Continue</button><div class="msg" id="msg"></div>`;
+  $("#nm")?.focus();
   const save = async () => {
-    const name = $("#nm").value.trim();
-    if (!name) return say($("#msg"), "Add a name first.");
-    const r = await api("/api/profile/name", { name });
-    if (!r.ok) return say($("#msg"), r.message || "Couldn't save. Try again.");
+    const name = $("#nm")?.value.trim();
+    if (!named && !name) return say($("#msg"), "Add a name first.");
+    if (!me.adult && !$("#adult").checked) return say($("#msg"), "Humdum is for adults only.");
+    $("#save").disabled = true;
+    const steps = [!named && (() => api("/api/profile/name", { name })), !me.adult && (() => api("/api/profile/adult", { adult: true }))].filter(Boolean);
+    for (const step of steps) {
+      const r = await step();
+      if (!r.ok) { $("#save").disabled = false; return say($("#msg"), r.message || "Couldn't save. Try again."); }
+    }
     then();
   };
   $("#save").onclick = save;
-  $("#nm").onkeydown = (e) => { if (e.key === "Enter") save(); };
+  if ($("#nm")) $("#nm").onkeydown = (e) => { if (e.key === "Enter") save(); };
 }
 
 async function screenStart(me) {
   view.innerHTML = `<h1>Hi ${esc(firstName(me) || "there")}</h1>
-    <p>Start your shared space, then invite your partner.</p><button id="start">Start our space</button>
-    <button class="ghost" id="out">Sign out</button><div class="msg" id="msg"></div>`;
+    <p>Start your shared space, then invite your partner.</p><button class="btn" id="start">Start our space</button>
+    <button class="btn ghost" id="out">Sign out</button><div class="msg" id="msg"></div>`;
   $("#start").onclick = async () => { const r = await api("/api/couple", {}); r.ok ? route() : say($("#msg"), r.message || "Try again."); };
   $("#out").onclick = signOut;
 }
@@ -190,82 +194,33 @@ async function screenInvitePartner(me) {
   view.innerHTML = `<h1>Invite your partner</h1>
     <p>Send them a link. It works once and lasts 7 days.</p>
     <label for="pe">Their email (optional, we'll email the link)</label>
-    <input id="pe" type="email" inputmode="email" placeholder="partner@example.com">
-    <button id="make">Create invite link</button>
+    <input class="input" id="pe" type="email" inputmode="email" placeholder="partner@example.com">
+    <button class="btn" id="make">Create invite link</button>
     <div id="out"></div>
-    <button class="ghost" id="refresh">They've joined? Refresh</button>
-    <button class="ghost" id="so">Sign out</button><div class="msg" id="msg"></div>`;
+    <button class="btn ghost" id="so">Sign out</button><div class="msg" id="msg"></div>`;
   $("#make").onclick = async () => {
     const partnerEmail = $("#pe").value.trim() || undefined;
     const r = await api("/api/couple/invite", { partnerEmail });
     if (!r.ok) return say($("#msg"), r.message || "Couldn't make a link.");
     $("#out").innerHTML = `<div class="link">${esc(r.url)}</div>
-      <div class="row"><button id="share">Share</button><button class="ghost" id="copy">Copy</button></div>
+      <div class="row"><button class="btn" id="share">Share</button><button class="btn ghost" id="copy">Copy</button></div>
       ${r.emailed ? '<p class="msg ok">Emailed too.</p>' : ""}`;
     $("#share").onclick = () => navigator.share ? navigator.share({ title: "Join me on Humdum", url: r.url }) : navigator.clipboard.writeText(r.url);
     $("#copy").onclick = async () => { await navigator.clipboard.writeText(r.url); say($("#msg"), "Copied.", "ok"); };
   };
-  $("#refresh").onclick = route;
+  const wait = setInterval(async () => {
+    if (document.hidden) return;
+    const m = await api("/api/me").catch(() => ({}));
+    if (m.couple?.paired) { clearInterval(wait); location.replace("/app"); }
+  }, 5000);
   $("#so").onclick = signOut;
 }
 
-function screenPaired(me) {
-  const partner = esc(me.partner.name?.split(" ")[0] || "your partner");
-  view.innerHTML = `<h1>You & ${partner}</h1>
-    <p><span class="pill" id="presence">connecting…</span></p>
-    <p style="margin:0">Test chat (the full app replaces this screen).</p>
-    <div class="chat" id="chat"></div>
-    <div class="row"><input id="text" placeholder="Say something" maxlength="4000"><button id="send" style="width:auto;padding:0 20px">Send</button></div>
-    <button class="ghost" id="so">Sign out</button>`;
-  $("#so").onclick = signOut;
-  startChat(me);
+async function signOut() {
+  await api("/api/auth/sign-out", {});
+  try { Object.keys(localStorage).forEach((k) => { if (/^(humdum|nightschool)/.test(k)) localStorage.removeItem(k); }); } catch {}
+  location.href = "/";
 }
-
-// ----- Chat over the couple room socket, with reconnect and resync -----
-let socket, lastSeq = 0, retry = 0;
-const seen = new Set();
-function addBubble(m, meId) {
-  if (seen.has(m.id)) return;
-  seen.add(m.id); lastSeq = Math.max(lastSeq, m.seq);
-  const div = document.createElement("div");
-  div.className = "bubble" + (m.sender === meId ? " me" : "");
-  div.textContent = m.kind === "sticker" ? `[sticker ${m.body}]` : m.body;
-  $("#chat").append(div); $("#chat").scrollTop = 1e9;
-}
-async function startChat(me) {
-  const { messages = [] } = await api("/api/room/messages?limit=50");
-  messages.reverse().forEach((m) => addBubble(m, me.user.id));
-  connect(me);
-  const send = () => {
-    const body = $("#text").value.trim();
-    if (!body || socket?.readyState !== 1) return;
-    socket.send(JSON.stringify({ t: "msg", clientId: crypto.randomUUID(), kind: "text", body }));
-    $("#text").value = "";
-  };
-  $("#send").onclick = send;
-  $("#text").onkeydown = (e) => { if (e.key === "Enter") send(); };
-}
-function connect(me) {
-  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/room/ws`);
-  socket.onopen = () => { retry = 0; socket.send(JSON.stringify({ t: "sync", afterSeq: lastSeq })); };
-  socket.onmessage = (e) => {
-    const d = JSON.parse(e.data);
-    if (d.t === "msg") addBubble(d.m, me.user.id);
-    if (d.t === "sync") d.messages.forEach((m) => addBubble(m, me.user.id));
-    if (d.t === "hello" || d.t === "presence") {
-      const on = (d.online || []).some((id) => id === me.partner.id);
-      const p = $("#presence"); if (p) p.textContent = on ? `${me.partner.name?.split(" ")[0]} is here` : "partner offline";
-    }
-  };
-  socket.onclose = (e) => {
-    if (e.code === 4001) return route(); // unlinked
-    const p = $("#presence"); if (p) p.textContent = "reconnecting…";
-    setTimeout(() => connect(me), Math.min(15000, 500 * 2 ** retry++));
-  };
-}
-setInterval(() => socket?.readyState === 1 && socket.send('{"t":"ping"}'), 25000);
-
-async function signOut() { await api("/api/auth/sign-out", {}); location.href = "/"; }
 
 // ----- Router -----
 async function route() {
@@ -274,15 +229,15 @@ async function route() {
   const [, first, arg] = location.pathname.split("/");
   if (first === "join" && !me.signedIn) return screenJoin(decodeURIComponent(arg || ""));
   if (first === "pair" && arg) {
-    if (me.signedIn && !firstName(me)) return screenName(me, route);
+    if (me.signedIn && !ready(me)) return screenAbout(me, route);
     return screenPair(arg, me);
   }
   if (!me.signedIn) return screenSignedOut();
-  if (!firstName(me)) return screenName(me, route);
+  if (!ready(me)) return screenAbout(me, route);
   if (first === "join") history.replaceState(null, "", "/");
   if (!me.couple) return screenStart(me);
   if (!me.couple.paired) return screenInvitePartner(me);
-  return screenPaired(me);
+  location.replace("/app");
 }
 route();
 </script>

@@ -1,0 +1,24 @@
+/* Pieces that only exist in the live app: opening screen, "Soon" pages, message states. */
+.bootp{flex:1;display:grid;place-content:center;justify-items:center;gap:16px;text-align:center}
+.bootp .brand{font-size:34px}
+.nav:empty{display:none}
+.soonp{flex:1;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center}
+.soonp b{font:400 26px/1.1 "Casual Text",var(--f)}
+.soonp span{font:700 11px/1 var(--f);padding:5px 9px;border-radius:3px;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--mute)}
+.soonart{position:relative;width:240px;height:190px;margin-bottom:10px;display:grid;place-items:center}
+.soonart i{position:absolute;display:block}.soonart i img{width:100%;height:auto;display:block;filter:drop-shadow(0 6px 8px rgb(30 30 80 / .18))}
+.sa0{width:112px;left:4px;bottom:14px;rotate:-9deg}.sa1{width:92px;left:78px;top:4px;rotate:7deg}.sa2{width:108px;right:0;bottom:22px;rotate:5deg}
+.sa3{width:34px;left:32px;top:26px;rotate:-6deg}.sa4{width:66px;right:4px;top:18px;rotate:4deg}
+.soontile{width:190px;height:190px;border-radius:8px;object-fit:cover}
+.soonpg{padding-bottom:90px}
+/* not delivered yet: faded until the room has it */
+.cm.pend{opacity:.55}
+.cm{transition:opacity .2s}
+/* partner has the app open */
+.cvav.here{position:relative}
+.cvav.here::after{content:"";position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:#3DBE8B;box-shadow:0 0 0 2px var(--bg)}
+.pban.txt{padding-left:12px}.pban.txt b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.cm p{white-space:pre-wrap;overflow-wrap:anywhere}
+.nbox{cursor:default}
+.setend{display:flex;justify-content:space-between;align-items:center;padding-top:14px;border-top:1px solid var(--line)}
+a.btn{text-decoration:none}

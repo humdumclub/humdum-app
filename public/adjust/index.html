@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Adjust Maadi rendered kitchen</title>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F7F5F2,#16111F);--ink:light-dark(#241a30,#f2edf8);--mute:light-dark(#6e6479,#a99fb7);--card:light-dark(#fff,#211a2e);--line:light-dark(#e8e1ea,#352a4a);--hum:light-dark(#6D28D9,#B794FF);--dum:light-dark(#C0267E,#FF7DB8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;border-radius:5px;padding:0 18px;background:var(--card);box-shadow:0 0 0 1.5px var(--line) inset}
+button:focus-visible{outline:3px solid var(--hum);outline-offset:2px}
+.pri{background:var(--hum);color:#fff;box-shadow:none;font-weight:500}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#home{max-width:720px;margin:0 auto;padding:28px 16px 40px}
+#home h1{font-size:44px;line-height:1.05;margin:0 0 6px;color:var(--hum);font-weight:700}
+#home .sub{color:var(--mute);margin:0 0 4px}
+.tag{display:inline-block;font-size:13px;color:var(--dum);font-weight:500;margin-bottom:22px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
+.sp{display:flex;gap:14px;align-items:center;text-align:left;background:var(--card);border-radius:5px;padding:14px;min-height:120px}
+.sp h3{margin:0;font-size:18px}.sp p{margin:2px 0 0;font-size:14px;color:var(--mute)}
+.sp .ok{color:var(--dum);font-size:13px;font-weight:500}
+.mini{flex:none;width:76px;height:auto;max-height:110px;object-fit:contain}
+.mini span{width:9px;height:9px;border-radius:2px}.mini .s{height:3px;border-radius:0}
+.how{margin-top:26px;color:var(--mute);font-size:14px}
+</style>
+<section id="home">
+  <h1>Adjust Maadi</h1>
+  <div class="list" id="list"></div>
+  <p class="how">Drag a thing to place it. Tap it to turn it, if it can lie down. Some things look smaller than the space they actually need. The kitchen shelf uses the new rendered 3D art. The other four spaces still use placeholder illustrations. Your progress stays in this browser.</p>
+</section>
+
+<style>
+#play{display:none;flex-direction:column;height:100dvh;overflow:hidden;max-width:620px;margin:0 auto;overscroll-behavior:none}
+body.on #home{display:none}body.on #play{display:flex}body.on{overflow:hidden}
+#play header{display:flex;align-items:center;gap:8px;padding:10px 12px 4px}
+#play header h2{flex:1;font-size:19px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic{width:44px;padding:0;flex:none}
+.tm{display:flex;align-items:center;gap:6px;font-weight:500;font-variant-numeric:tabular-nums;padding:0 12px 0 6px}
+.tm svg{width:32px;height:32px;transform:rotate(-90deg)}
+.cap{margin:0;padding:0 16px 4px;font-size:14px;color:var(--mute)}
+.stage{flex:1;display:grid;place-items:center;padding:6px}
+.bd{position:relative;border:10px solid var(--fr);border-radius:5px;background:var(--in) radial-gradient(circle,var(--dot) 1.4px,transparent 1.8px) 0 0/var(--c) var(--c);box-shadow:0 10px 30px -14px #2a103f55;box-sizing:content-box}
+.f-fridge{--fr:light-dark(#d4e4f1,#3a4f63);--in:light-dark(#f4f9fd,#1a2430)}
+.f-almirah{--fr:light-dark(#c99b6d,#6a4a30);--in:light-dark(#f7ecdd,#2a2019)}
+.f-drawer{--fr:light-dark(#b98a5e,#5a3f2a);--in:light-dark(#f2e5d3,#261d16)}
+.f-suitcase{--fr:light-dark(#86c3b8,#336a62);--in:light-dark(#ecf7f4,#15282a)}
+.f-kitchen{--fr:light-dark(#e3c3ad,#644b3b);--in:light-dark(#fcf4ed,#251c17)}
+.bd.img{border-color:transparent;border-radius:0;background:transparent center/100% 100% no-repeat border-box;box-shadow:none;filter:drop-shadow(0 12px 18px #2a103f40)}
+.bd,.mini{--dot:color-mix(in srgb,var(--fr) 80%,transparent)}
+.shf{position:absolute;left:-10px;right:-10px;height:8px;background:var(--fr);border-radius:3px;box-shadow:0 3px 4px -2px #0003}
+.pc{position:relative;touch-action:none;cursor:grab;flex:none;user-select:none;-webkit-user-select:none}
+.pc .art{position:absolute;left:50%;display:grid;place-items:center;filter:drop-shadow(0 4px 3px #2a104040);pointer-events:none}
+.pc .art img{width:100%;height:100%;object-fit:contain;display:block}
+.pc .art b{line-height:1;font-weight:400}
+.bd .pc{position:absolute;transition:filter .2s}
+.pc.src{opacity:.25}
+.fl{position:fixed!important;left:0;top:0;z-index:50;pointer-events:none;filter:drop-shadow(0 10px 12px #2a104055);scale:1.05}
+.gh{position:absolute;background:color-mix(in srgb,var(--hum) 14%,transparent);border-radius:5px;pointer-events:none}
+.no{animation:no .35s}
+@keyframes no{25%{translate:-4px 0}75%{translate:4px 0}}
+.yay .pc{animation:hop .5s ease var(--d) both}
+@keyframes hop{40%{translate:0 -10px;rotate:-3deg}}
+.trw{padding:6px 14px calc(12px + env(safe-area-inset-bottom));border-top:1.5px solid var(--line);background:var(--card);border-radius:5px 5px 0 0}
+.trh{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);padding:2px 2px 8px}
+.tray{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center;justify-content:center;align-content:flex-start}
+.tray .pc:active{scale:1.06}
+.empty{color:var(--mute);font-size:14px;align-self:center}
+#tt{position:fixed;left:50%;top:62px;translate:-50% 0;z-index:60;background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:5px;font-size:14px;max-width:calc(100vw - 32px);text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+#tt.show{opacity:1}
+#ov{position:fixed;inset:0;z-index:70;display:none;place-items:center;padding:20px;background:#16111f88}
+#ov.show{display:grid}
+#ov .cd{background:var(--card);border-radius:5px;padding:26px 22px 20px;max-width:360px;width:100%;text-align:center;animation:pop .3s ease}
+@keyframes pop{from{scale:.92;opacity:0}}
+#ov .big{font-size:52px;line-height:1}
+#ov h3{font-size:26px;margin:8px 0 6px;color:var(--hum)}
+#ov p{margin:0 0 18px;color:var(--mute)}
+#ov .bt{display:grid;gap:10px}
+</style>
+<section id="play">
+  <header>
+    <button class="ic" id="back" aria-label="All spaces">‹</button>
+    <h2 id="nm"></h2>
+    <button class="tm" id="tm" aria-label="Pause">
+      <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="4"/><circle id="ring" cx="18" cy="18" r="15" fill="none" stroke="var(--dum)" stroke-width="4" stroke-linecap="round" stroke-dasharray="94.25"/></svg>
+      <span id="tx">5:00</span>
+    </button>
+  </header>
+  <p class="cap" id="cap"></p>
+  <div class="stage" id="stage"><div class="bd" id="bd"></div></div>
+  <div class="trw">
+    <div class="trh"><span id="left"></span><span>Drag to place · tap to turn</span></div>
+    <div class="tray" id="tray"></div>
+  </div>
+</section>
+<div id="tt"></div>
+<div id="ov"><div class="cd" id="ovc"></div></div>
+
+<script>
+{
+/* Placeholder illustrations in the Open When style: navy ink outline, flat pastel fills, a soft highlight.
+   Each item is drawn in its own footprint box (100 units per cell), in its upright orientation. */
+const K='#232C58',N='stroke="none"',TH='stroke-width="2.5"',HI='stroke="none" fill="#fff" opacity=".55"';
+const R=(x,y,w,h,f,rx=6,o='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${f}" ${o}/>`;
+const C=(x,y,r,f,o='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${o}/>`;
+const E=(x,y,rx,ry,f,o='')=>`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}" ${o}/>`;
+const P=(d,f='none',o='')=>`<path d="${d}" fill="${f}" ${o}/>`;
+const rep=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+const scrib=(x,y,w,n,gap=10)=>rep(n,i=>P(`M${x} ${y+i*gap}h${w*(i%2?.7:1)}`,'none',TH+' opacity=".55"'));
+
+const ART={
+/* ---------- fridge (front) ---------- */
+'ice-cream-tub':()=>P('M30 84 L170 84 L160 192 L40 192 Z','#FFF4E0')+R(34,118,132,30,'#F9D6E4',0,N)+R(20,62,160,26,'#F5C2D7',8)+P('M66 68 l64 -4 l2 14 l-64 4 z','#FFF1A8',TH)+P('M76 74 q8 -4 14 0 t14 0','none',TH),
+'frozen-peas':()=>P('M14 30 Q12 18 24 18 L176 18 Q188 18 186 30 L184 92 L16 92 Z','#6DB56C')+P('M16 26 h168','none',TH)+R(58,40,84,40,'#E9F7E4',12)+rep(6,i=>C(72+i*11,60+(i%2?6:-6),6,'#8BD07A',TH))+P('M30 40 v40','none',HI+' stroke="#fff" stroke-width="6" stroke-linecap="round"'),
+'ice-tray':()=>rep(6,i=>R(18+i*28,34,24,24,'#F2FBFF',5))+R(8,52,184,40,'#BFE3F7',10)+P('M20 62 h160','none','stroke="#fff" stroke-width="5" opacity=".7"'),
+'frozen-parathas':()=>R(8,28,184,66,'#EAF4FB',14,'fill-opacity=".8"')+rep(3,i=>R(18,40+i*16,164,16,'#EFCB8F',8,TH))+rep(5,i=>C(40+i*30,48+(i%3)*16,3,'#B98146',N))+P('M14 36 h20','none','stroke="#fff" stroke-width="5" stroke-linecap="round"'),
+'water-bottle':()=>R(38,14,24,24,'#5BA4E6',5)+P('M40 38 h20 l4 22 q16 6 16 26 v196 q0 12 -12 12 h-36 q-12 0 -12 -12 v-196 q0 -20 16 -26 z','#D7ECFB')+R(20,150,60,56,'#9CCBF0',0,N)+P('M20 150h60M20 206h60','none')+P('M30 96 v150','none','stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".8"'),
+'biryani-handi':()=>E(100,214,88,80,'#B97A4C')+R(40,112,120,34,'#A4683E',10)+E(100,110,72,15,'#C98A58')+C(100,90,10,'#C98A58')+P('M30 222 q70 30 140 0','none',TH+' opacity=".6"')+P('M44 196 q10 -30 34 -40','none','stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".45"'),
+'milk-packet':()=>P('M14 26 L72 26 L86 40 L90 192 L10 192 Z','#F4F7FB')+R(12,94,76,44,'#7FB6EE',0,N)+P('M12 94h76M11 138h78','none')+P('M72 26 v14 h14','none',TH)+P('M30 156 q8 -14 16 0 q-8 10 -16 0z','#7FB6EE',TH),
+'ketchup-bottle':()=>R(32,10,36,26,'#F4F4F4',6)+P('M24 52 Q24 36 40 36 L60 36 Q76 36 76 52 L80 186 Q80 194 72 194 L28 194 Q20 194 20 186 Z','#D9413B')+R(26,104,48,44,'#FFF4E0',4)+P('M34 118h32M34 130h22','none',TH)+P('M32 60 v30','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".5"'),
+'cold-drink-bottle':()=>R(36,10,28,18,'#E14B4B',4)+P('M38 28 h24 l2 50 q18 20 18 50 v152 q0 12 -12 12 h-40 q-12 0 -12 -12 v-152 q0 -30 18 -50 z','#5B3A2E')+R(18,170,64,50,'#BFE6C8',0,N)+P('M18 170h64M18 220h64','none')+P('M32 120 v40','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".45"'),
+'steel-dabba':()=>R(22,64,156,126,'#D9DEE6',16)+R(14,50,172,24,'#C7CDD8',10)+R(84,36,32,16,'#C7CDD8',6)+R(40,78,14,100,'#fff',6,'stroke="none" opacity=".7"')+P('M22 120h156','none',TH+' opacity=".5"'),
+'paneer-box':()=>R(20,94,160,96,'#EAF4FB',12,'fill-opacity=".85"')+R(42,114,116,64,'#FFF7E6',6)+R(14,82,172,18,'#B8D8F0',8)+P('M60 130h40','none',TH+' opacity=".4"'),
+'half-a-watermelon':()=>P('M10 190 A90 90 0 0 1 190 190 Z','#3E9E55')+P('M24 190 A76 76 0 0 1 176 190 Z','#F2F5E8',N)+P('M30 190 A70 70 0 0 1 170 190 Z','#F2617A')+rep(7,i=>E(56+i*15,170-((i%3)*22),3,5,K,N))+P('M10 190h180','none'),
+'egg-tray':()=>rep(5,i=>E(42+i*54,46,22,28,'#FBEFDF'))+R(8,56,284,38,'#D8C9A8',8)+rep(6,i=>P(`M${14+i*54} 60 q14 16 28 0`,'none',TH+' opacity=".6"')),
+'lemon':()=>P('M18 62 q0 -32 32 -34 q32 2 34 34 q-2 30 -34 30 q-32 0 -32 -30z','#F6D44A')+P('M50 28 q6 -12 20 -12 q-4 12 -20 12z','#7CC37A',TH)+P('M30 56 q4 -12 14 -16','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".6"'),
+'bag-of-tomatoes':()=>[[60,150],[120,160],[180,150],[240,158],[90,104],[150,110],[210,106]].map(([x,y])=>C(x,y,34,'#E5483E')+P(`M${x-8} ${y-30} l8 6 l8 -6 l-8 -4z`,'#6DB56C',TH)+P(`M${x-18} ${y-8} q4 -12 14 -16`,'none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".5"')).join('')+P('M18 194 Q10 120 40 70 L260 70 Q290 120 282 194 Z','none','stroke-dasharray="6 7" opacity=".7"'),
+'cabbage':()=>C(100,114,80,'#A9D98A')+P('M100 194 Q60 120 100 36 M100 194 Q140 120 100 36 M30 120 Q100 150 170 120','none',TH)+P('M46 90 q20 -30 50 -36','none','stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".5"'),
+'green-chillies':()=>rep(3,i=>P(`M${20+i*10} ${84-i*14} Q50 ${60-i*14} ${86} ${72-i*16} l4 -8`,'none',`stroke="#3E8E3C" stroke-width="12" stroke-linecap="round"`))+rep(3,i=>P(`M${20+i*10} ${84-i*14} Q50 ${60-i*14} ${86} ${72-i*16}`,'none','stroke="#7CC37A" stroke-width="5" stroke-linecap="round"')),
+
+/* ---------- almirah (front) ---------- */
+'guest-bedsheets':()=>['#F5C2D7','#C6CDF4','#F6E2B6'].map((f,i)=>R(10,16+i*26,480,26,f,10)+P(`M470 ${20+i*26} q14 10 0 20`,'none',TH)).join('')+P('M30 26 h120','none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".6"'),
+'saree-stack':()=>['#C2385A','#3E8E7E','#7A4FB0'].map((f,i)=>R(10,18+i*26,280,26,f,6)+P(`M14 ${38+i*26} h272`,'none','stroke="#E2B44B" stroke-width="4" stroke-dasharray="8 4"')).join(''),
+'towels':()=>R(14,22,272,36,'#BDE7F2',12)+R(10,56,280,38,'#F6E2B6',12)+rep(2,i=>P(`M40 ${30+i*36}v24M260 ${30+i*36}v24`,'none',TH+' opacity=".6"')),
+'winter-sweaters':()=>['#B55A6A','#E2B44B','#4D5A8C','#6FA587'].map((f,i)=>R(10,60+i*58,180,58,f,10)+P(`M24 ${86+i*58} l10 -8 l10 8 l10 -8 l10 8 l10 -8 l10 8 l10 -8 l10 8`,'none','stroke="#fff" stroke-width="3" opacity=".7"')).join(''),
+'umbrella':()=>P('M50 18 L66 190 L34 190 Z','#3F3F6E')+P('M42 70 L56 190 M58 70 L46 190','none',TH+' stroke="#7C7CB8"')+R(44,186,12,20,'#2D2D50',3)+P('M50 206 V262 q0 22 -18 22 q-14 0 -14 -12','none','stroke-width="9" stroke="#8B5A3C" stroke-linecap="round"'),
+'folded-shirts':()=>['#CFE3F6','#F5D5C0'].map((f,i)=>R(16,112-i*76,168,76,f,8)+P(`M80 ${112-i*76} l20 18 l20 -18`,'#fff',TH)+rep(3,j=>C(100,140-i*76+j*14,3,K,N))).join(''),
+'hair-dryer':()=>R(36,86,28,100,'#F5C2D7',12)+P('M14 56 q0 -40 40 -40 h30 v70 h-30 q-40 0 -40 -30z','#F5C2D7')+R(84,26,12,50,'#E58BB4',4)+P('M50 186 q-10 10 0 12','none',TH)+P('M26 40 q8 -14 22 -16','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".6"'),
+'rolled-belts':()=>[[52,'#7A4A2C'],[148,'#2F2F3A']].map(([x,f])=>C(x,58,38,f)+C(x,58,26,'none','stroke="#fff" opacity=".35"')+C(x,58,14,'none','stroke="#fff" opacity=".35"')+R(x+20,46,20,22,'#E2B44B',3)).join(''),
+'locker':()=>R(14,28,172,266,'#8C96A8',12)+R(30,44,140,234,'#A3ADBE',8)+C(100,140,24,'#D9DEE6')+P('M100 122v8M118 140h-8','none')+R(136,180,14,52,'#D9DEE6',5)+P('M40 60v200','none','stroke="#fff" stroke-width="6" opacity=".35"'),
+'document-file':()=>R(14,18,72,176,'#F6C76B',6)+R(18,10,64,12,'#fff',2,TH)+P('M14 40h72','none',TH)+P('M70 18 v176','none','stroke="#C2385A" stroke-width="5"'),
+'gift-bag-stash':()=>[[20,'#F5C2D7',110],[110,'#C6CDF4',90],[196,'#F6E2B6',104]].map(([x,f,h])=>P(`M${x+20} ${196-h} q${20} -40 ${40} 0`,'none','stroke-width="5"')+R(x,196-h,84,h,f,4)+P(`M${x+10} ${206-h} h30`,'none','stroke="#fff" stroke-width="5" opacity=".6"')).join(''),
+'bangle-boxes':()=>[16,106].map(x=>R(x,36,78,58,'#B3263E',8)+R(x-4,26,86,16,'#E2B44B',5)+E(x+39,64,22,10,'none','stroke="#E2B44B" stroke-width="4"')).join(''),
+'attar':()=>P('M50 22 q-10 0 -10 10 v10 q-22 10 -22 30 q0 22 32 22 q32 0 32 -22 q0 -20 -22 -30 v-10 q0 -10 -10 -10z','#E8B24F')+P('M50 6 q-8 8 0 16 q8 -8 0 -16z','#C2385A',TH)+P('M30 70 q2 -12 12 -16','none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".6"'),
+
+/* ---------- drawer (top) ---------- */
+'takeaway-menus':()=>P('M12 22 l170 -8 l6 70 l-170 8z','#FFF7DA')+P('M110 30 l178 4 l-2 62 l-178 -4z','#FCE1D6')+scrib(30,34,110,4,14)+scrib(130,46,130,3,14),
+'bag-of-bags':()=>P('M28 70 q-10 -50 60 -50 q50 -10 80 30 q30 40 10 90 q-20 50 -80 40 q-70 -6 -70 -60 z','#EEF2F7')+P('M70 40 q30 30 70 10 M50 120 q40 -20 90 20','none',TH+' opacity=".5"')+P('M120 150 q30 10 34 30 l-20 4 q-4 -16 -20 -20z','#F5C2D7',TH)+P('M90 26 q10 -16 24 -6 q-10 14 -24 6z','#fff'),
+'old-phone-box':()=>R(18,18,164,164,'#2F3447',14)+R(62,40,76,120,'none',14,'stroke="#7C86A8"')+C(100,146,6,'none','stroke="#7C86A8"')+P('M30 30 h50','none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".3"'),
+'warranty-cards':()=>['#C6CDF4','#F6E2B6','#fff'].map((f,i)=>`<g transform="rotate(${-10+i*9} 100 100)">`+R(30,50,140,100,f,6)+scrib(46,72,90,3,16)+'</g>').join(''),
+'scissors':()=>P('M44 20 L58 120 M56 20 L42 120','none','stroke="#8C96A8" stroke-width="12" stroke-linecap="round"')+P('M44 20 L58 120 M56 20 L42 120','none','stroke="#D9DEE6" stroke-width="5" stroke-linecap="round"')+C(50,120,5,K,N)+E(32,156,18,24,'none','stroke="#E8833A" stroke-width="10"')+E(68,156,18,24,'none','stroke="#E8833A" stroke-width="10"'),
+'tangled-chargers':()=>P('M30 160 q40 -140 80 -40 t60 -40 q-20 80 -100 50 q-40 -20 10 -80 q60 -40 90 30','none','stroke="#F4F4F4" stroke-width="10" stroke-linecap="round"')+P('M30 160 q40 -140 80 -40 t60 -40 q-20 80 -100 50 q-40 -20 10 -80 q60 -40 90 30','none','stroke="#AEB6C6" stroke-width="2"')+R(16,158,30,26,'#F4F4F4',5)+R(166,96,26,30,'#F4F4F4',5),
+'candles':()=>[[28,'#FFF4E0'],[56,'#F5C2D7']].map(([x,f],i)=>R(x,20+i*10,18,250-i*10,f,4)+P(`M${x+9} ${20+i*10} v-10`,'none',TH)).join(''),
+'spare-chopsticks':()=>P('M12 40 L288 30 M12 54 L288 50','none','stroke="#C99A66" stroke-width="9" stroke-linecap="round"')+R(150,22,90,42,'#F5C2D7',4,'transform="rotate(-2 195 43)"'),
+'torch':()=>R(30,44,40,148,'#3C4A66',10)+R(22,12,56,40,'#8C96A8',8)+E(50,18,20,6,'#FFF7C2')+R(40,100,20,14,'#E14B4B',4)+P('M40 60 v120','none','stroke="#fff" stroke-width="5" opacity=".3"'),
+'mystery-keys':()=>C(40,50,22,'none','stroke-width="6"')+[0,1,2].map(i=>`<g transform="rotate(${-22+i*22} 40 50)">`+C(74,50,12,'#E2B44B')+R(84,46,70,8,'#E2B44B',3)+R(138,54,6,10,'#E2B44B',1)+R(126,54,6,8,'#E2B44B',1)+'</g>').join(''),
+'batteries':()=>rep(3,i=>R(22,16+i*26,150,22,'#2F2F3A',6)+R(110,16+i*26,62,22,'#E2B44B',0,N)+P(`M110 ${16+i*26}v22`,'none')+R(172,22+i*26,10,10,'#AEB6C6',2)),
+
+/* ---------- suitcase (top) ---------- */
+'folded-clothes':()=>R(14,14,372,172,'#C6CDF4',12)+P('M170 14 l30 30 l30 -30','#fff')+P('M200 44 v130','none',TH)+rep(4,i=>C(200,64+i*30,4,K,N))+P('M14 100 h120 M266 100 h120','none',TH+' opacity=".5"'),
+'mom-s-achaar':()=>P('M30 50 l40 -24 h60 l40 24 l-16 30 l-14 -6 v100 h-80 v-100 l-14 6 z','#F5C2D7')+C(100,100,42,'#E2B44B')+C(100,100,30,'#F1CB6B')+P('M82 88 q8 -8 18 -8','none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7"'),
+'shoes':()=>[54,146].map(x=>P(`M${x} 18 q34 0 34 60 v70 q0 34 -34 34 q-34 0 -34 -34 v-70 q0 -60 34 -60z`,'#F4F4F4')+R(x-20,60,40,60,'#7FB6EE',14)+rep(4,i=>P(`M${x-14} ${70+i*12}h28`,'none',TH))).join(''),
+'toiletry-kit':()=>R(14,34,172,132,'#4D8C88',24)+P('M30 54 h140','none','stroke="#E2B44B" stroke-width="5" stroke-dasharray="4 4"')+R(150,46,14,22,'#E2B44B',3)+P('M40 80 q20 -10 40 -10','none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".4"'),
+'sweater':()=>R(14,14,272,172,'#B55A6A',14)+P('M120 14 q30 30 60 0','#9C4A5A')+rep(5,i=>P(`M30 ${50+i*28} l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10 l12 -10 l12 10`,'none','stroke="#fff" stroke-width="3" opacity=".45"')),
+'instant-noodles':()=>R(16,16,168,168,'#E8833A',10)+R(40,46,120,96,'#FFF4E0',10)+rep(5,i=>P(`M48 ${60+i*16} q14 -10 28 0 t28 0 t28 0 t28 0`,'none',TH+' stroke="#E2B44B"'))+P('M16 30h168M16 170h168','none',TH+' stroke-dasharray="6 6"'),
+'folding-umbrella':()=>R(34,30,32,206,'#3F3F6E',14)+R(30,100,40,14,'#2D2D50',4)+R(40,236,20,40,'#8B5A3C',8)+P('M44 44 v170','none','stroke="#fff" stroke-width="4" opacity=".3"'),
+'mithai-box':()=>R(16,16,168,168,'#F6E2B6',10)+P('M100 16v168M16 100h168','none','stroke="#C2385A" stroke-width="10"')+P('M100 100 q-30 -34 -36 -6 q6 22 36 6 q30 -34 36 -6 q-6 22 -36 6z','#E05A7A'),
+'a-book':()=>R(20,14,160,172,'#6E8FD0',8)+R(20,14,22,172,'#4D6CB0',4)+R(66,50,90,30,'#F6E2B6',4)+scrib(76,62,60,2,8),
+'charger-pouch':()=>R(18,40,164,120,'#8C96A8',30)+P('M36 62 h128','none','stroke="#2F2F3A" stroke-width="4" stroke-dasharray="4 4"')+P('M150 160 q20 30 40 20','none','stroke="#F4F4F4" stroke-width="8" stroke-linecap="round"'),
+'sunglasses':()=>C(30,56,20,'#2F3447')+C(70,56,20,'#2F3447')+P('M50 54 q0 -8 0 0','none')+P('M48 52 h4','none','stroke-width="6"')+P('M24 46 q4 -6 10 -6M64 46 q4 -6 10 -6','none','stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"'),
+'socks':()=>C(50,52,34,'#F5C2D7')+P('M18 42 q32 14 64 0 M18 62 q32 14 64 0','none','stroke="#7A4FB0" stroke-width="6"'),
+'lip-balm':()=>R(38,22,24,56,'#E58BB4',5)+R(38,22,24,20,'#fff',5),
+
+/* ---------- kitchen shelf (front) ---------- */
+'atta-tin':()=>R(30,28,140,164,'#D7DCE4',12)+R(24,20,152,24,'#C7CDD8',8)+C(100,112,26,'#F6E2B6')+P('M100 128 v-30 M100 106 l-8 -8 M100 106 l8 -8 M100 116 l-8 -8 M100 116 l8 -8','none',TH)+R(44,52,12,128,'#fff',6,'stroke="none" opacity=".6"'),
+'rice-dabba':()=>R(18,66,164,126,'#D9DEE6',14)+R(12,52,176,22,'#C7CDD8',8)+R(80,40,40,14,'#C7CDD8',6)+R(32,82,12,96,'#fff',6,'stroke="none" opacity=".65"'),
+'dal-jars':()=>[[16,'#F2C14E'],[104,'#E8833A']].map(([x,f])=>R(x,62,80,128,'#EAF4FB',10,'fill-opacity=".9"')+R(x+6,96,68,88,f,6,N)+R(x-2,46,84,20,'#C2385A',6)+P(`M${x+14} 76v100`,'none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".6"')).join(''),
+'chai-patti':()=>R(22,28,56,66,'#8B4A3A',6)+P('M50 44 q16 6 10 26 q-18 -4 -10 -26z','#7CC37A',TH)+P('M50 44 v30','none',TH),
+'pressure-cooker':()=>R(14,92,130,100,'#D9DEE6',18)+P('M10 90 h138 q0 -18 -20 -20 h-98 q-20 2 -20 20z','#C7CDD8')+R(72,50,14,22,'#2F2F3A',4)+R(144,74,52,14,'#2F2F3A',6)+R(30,104,12,74,'#fff',6,'stroke="none" opacity=".6"'),
+'oil-bottle':()=>R(36,12,28,18,'#E14B4B',4)+P('M40 30 h20 v20 q20 8 20 30 v104 q0 10 -10 10 h-40 q-10 0 -10 -10 v-104 q0 -22 20 -30z','#F6D44A',' fill-opacity=".9"')+R(22,110,56,40,'#FFF4E0',0,N)+P('M20 110h60M20 150h60','none')+P('M30 70 v30','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".6"'),
+'pickle-jar':()=>P('M32 70 q-22 20 -22 60 q0 64 40 64 q40 0 40 -64 q0 -40 -22 -60 z','#C9A27A')+P('M22 56 q28 -24 56 0 l-4 16 h-48z','#C2385A')+P('M28 66 h44','none','stroke="#F6E2B6" stroke-width="4"')+P('M26 110 q2 -20 12 -30','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".5"'),
+'honey-jar':()=>R(22,80,56,112,'#E8A33D',12)+R(18,64,64,20,'#8B5A3C',5)+P('M34 96 v70','none','stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".5"'),
+'salt-jar':()=>R(24,40,52,152,'#EAF4FB',10)+R(28,90,44,98,'#fff',6,N)+R(20,26,60,18,'#5BA4E6',5)+P('M34 54 v40','none','stroke="#fff" stroke-width="5" stroke-linecap="round"'),
+'matchbox':()=>R(18,52,64,40,'#F0C24B',4)+R(18,52,64,10,'#8B4A3A',2)+P('M40 72 q10 -14 20 0 q-10 10 -20 0z','#E14B4B',TH),
+'steel-plates':()=>rep(6,i=>R(10,184-i*16,280,14,'#D9DEE6',7))+P('M30 108 h120','none','stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".7"'),
+'masala-dabba':()=>R(14,40,172,52,'#D9DEE6',12)+P('M14 44 q86 -40 172 0','#C7CDD8')+P('M14 60h172','none',TH)+R(30,66,12,20,'#fff',6,'stroke="none" opacity=".7"'),
+'tumblers':()=>rep(3,i=>P(`M${14+i*60} 30 h52 l-6 62 h-40 z`,'#D9DEE6')+P(`M${24+i*60} 40 v40`,'none','stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7"')),
+'tea-cups':()=>[20,110].map(x=>E(x+34,90,40,6,'#F4F4F4')+P(`M${x} 40 h68 q0 44 -34 46 q-34 -2 -34 -46z`,'#F4F4F4')+P(`M${x+66} 50 q20 0 14 18 q-4 8 -16 6`,'none','stroke-width="5"')+P(`M${x+4} 46 h60`,'none','stroke="#C2385A" stroke-width="4"')).join('')
+};
+
+/* Backdrops: the space itself, drawn at 100 units per cell with a 75-unit body all round. */
+function backdropSVG(id,W,H,shelves){
+  const w=W*100+150,h=H*100+150,iw=W*100,ih=H*100;let s='';
+  const grain=(x,y,ww,hh,n,col)=>rep(n,i=>P(`M${x} ${y+(i+.5)*hh/n} q${ww/3} ${i%2?6:-6} ${ww} 0`,'none',`stroke="${col}" stroke-width="2" opacity=".35"`));
+  const news=(x,y,ww,hh)=>R(x,y,ww,hh,'#F1EBDD',0,N)+rep(Math.floor(hh/14),i=>P(`M${x+12} ${y+10+i*14} h${(ww-24)*(i%4===3?.6:1)}`,'none','stroke="#A9A291" stroke-width="2" opacity=".45"'));
+  if(id==='fridge'){
+    s=R(2,2,w-4,h-4,'#EEF3F8',46)+R(75,75,iw,ih,'#F7FBFE',8)+R(75,75,iw,shelves[0]*100,'#E6F1FA',8,N)+R(75,75,iw,ih,'none',8)
+     +rep(6,i=>C(110+i*(iw-70)/5,52,7,'#FFF7C2','stroke-width="2.5"'))
+     +shelves.map(r=>R(66,75+r*100-6,iw+18,12,'#CFE6F4',5,'fill-opacity=".9"')+P(`M75 ${75+r*100-1}h${iw}`,'none','stroke="#fff" stroke-width="3" opacity=".9"')).join('')
+     +R(75,75+ih-30,iw,30,'#D6EAF6',0,'stroke="none" opacity=".6"')+P(`M90 90 v${ih-30}`,'none','stroke="#fff" stroke-width="10" opacity=".6" stroke-linecap="round"');
+  }else if(id==='almirah'){
+    s=R(2,2,w-4,h-4,'#9AA4B4',18)+R(75,75,iw,ih,'#C9D0DA',4)+grain(75,75,iw,ih,6,'#fff')
+     +rep(3,i=>R(28,120+i*(ih/2.6),22,52,'#7C869A',6))+rep(3,i=>R(w-50,120+i*(ih/2.6),22,52,'#7C869A',6))
+     +shelves.map(r=>R(70,75+r*100-8,iw+10,16,'#AEB6C6',3)).join('')+R(75,75,iw,ih,'none',4);
+  }else if(id==='kitchen'){
+    s=R(2,2,w-4,h-4,'#E3C3A6',16)+grain(2,2,w-4,h-4,12,'#8B5A3C')+R(75,75,iw,ih,'#F6EADC',4)
+     +shelves.map(r=>news(75,75+r*100-24,iw,24)).join('')+news(75,75+ih-24,iw,24)
+     +shelves.map(r=>R(64,75+r*100-6,iw+22,12,'#C99A66',3)).join('')+R(75,75,iw,ih,'none',4);
+  }else if(id==='drawer'){
+    s=R(2,2,w-4,h-4,'#C99A66',10)+grain(2,2,w-4,75,3,'#6B4426')+grain(2,h-77,w-4,75,3,'#6B4426')
+     +news(75,75,iw,ih)+R(75,75,iw,ih,'none',2)+R(w/2-90,h-48,180,26,'#8B5A3C',13);
+  }else if(id==='suitcase'){
+    s=R(2,2,w-4,h-4,'#4D8C88',60)+P(`M40 40 H${w-40} V${h-40} H40 Z`,'none','stroke="#E2B44B" stroke-width="5" stroke-dasharray="10 8"')
+     +R(75,75,iw,ih,'#DDEFEA',20)+rep(Math.floor(iw/60),i=>P(`M${105+i*60} 85 v${ih-20}`,'none','stroke="#B9DCD5" stroke-width="3"'))
+     +P(`M75 ${75+ih/3}h${iw}M75 ${75+ih*2/3}h${iw}`,'none','stroke="#9CC9C1" stroke-width="12" opacity=".8"')+R(75,75,iw,ih,'none',20);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g stroke="${K}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">${s}</g></svg>`;
+}
+const itemSVG=(key,w,h)=>ART[key]?`<svg viewBox="0 0 ${w*100} ${h*100}" width="100%" height="100%" overflow="visible"><g stroke="${K}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">${ART[key](w,h)}</g></svg>`:null;
+
+const $=s=>document.querySelector(s);
+const PAL=['#FFD3E0','#E3D5FF','#CDE6FF','#CFF0DE','#FFE3BF','#FBD9F1','#E6F3C4','#FFD9CC','#D3EEF6','#EEDCFF','#FFEFAE','#D8DEFF','#F9E0D0','#D6F5EE','#F6E6FF','#E2F7D6','#FFE0E6'];
+/* Sprite files that exist in the artifact, e.g. 'fridge_milk-packet_1x2.png'. Until a name is listed, the item shows its placeholder. */
+const SPRITES=new Set(['kitchen_atta-tin_2x2.webp', 'kitchen_chai-patti_1x1.webp', 'kitchen_dal-jars_2x2.webp', 'kitchen_honey-jar_1x2.webp', 'kitchen_masala-dabba_2x1.webp', 'kitchen_matchbox_1x1.webp', 'kitchen_oil-bottle_1x2.webp', 'kitchen_pickle-jar_1x2.webp', 'kitchen_pressure-cooker_2x2.webp', 'kitchen_rice-dabba_2x2.webp', 'kitchen_salt-jar_1x2.webp', 'kitchen_steel-plates_3x2.webp', 'kitchen_tea-cups_2x1.webp', 'kitchen_tumblers_2x1.webp']);
+/* Backdrop files that exist, e.g. 'fridge.png'. Each is the space's own photo or render: (W*256+384) x (H*256+384) px, with the playable inside starting 192 px in from every edge. */
+const BACKDROPS=new Set(['kitchen.webp']);
+const PAD=192/256;
+/* grid: letters are items (always rectangles), '.' is spare room, a '-' row is a shelf. view: front (things settle downward) or top. */
+const LV=[
+{id:'fridge',name:'The fridge',view:'front',line:"Raw stuff low, leftovers high. The ice cream tub has dal in it.",
+grid:['AABB..','AACCDD','------','EFF..J','EFFGIJ','EFFGIJ','------','KKLL..','KKLLMM','NNNOMM','------','PPPQQ.','PPPQQR'],
+it:{A:['Ice cream tub','🍨',"It's dal. It's always dal."],B:['Frozen peas','❄️','',1],C:['Ice tray','🧊','Turn it and the floor gets ice.'],D:['Frozen parathas','🥞'],E:['Water bottle','💧','',1],F:['Biryani handi','🍛','Day three. Still elite.'],G:['Milk packet','🥛','',1],I:['Ketchup bottle','🥫'],J:['Cold drink bottle','🥤','',1],K:['Steel dabba','🥘','Contents unknown. Do not open.'],L:['Paneer box','🧀'],M:['Half a watermelon','🍉'],N:['Egg tray','🥚','Never sideways.'],O:['Lemon','🍋'],P:['Bag of tomatoes','🍅'],Q:['Cabbage','🥬'],R:['Green chillies','🌶️']}},
+{id:'almirah',name:'The almirah',view:'front',line:"Guest bedsheets on top. Nobody touches the locker.",
+grid:['AAAAA.','BBBCCC','------','DDE.FF','DDEGFF','DDEGHH','------','II.KKK','IIJKKK','IIJLLM'],
+it:{A:['Guest bedsheets','🛏️','Guests only. Not you.'],B:['Saree stack','🥻'],C:['Towels','🧺'],D:['Winter sweaters','🧶','Bangalore winter: two days a year.'],E:['Umbrella','☂️','',1],F:['Folded shirts','👔'],G:['Hair dryer','💨','',1],H:['Rolled belts','➰'],I:['Locker','🔐','Nobody touches the locker.'],J:['Document file','📁','',1],K:['Gift bag stash','🛍️','Will be reused. Eventually.'],L:['Bangle boxes','💍'],M:['Attar','🌸']}},
+{id:'drawer',name:'The drawer',view:'top',line:"Every home has this drawer. Nobody chose it.",
+grid:['AAABBCC','DDEBBCC','DDE.FFG','HHHIFFG','JJ.IKKG'],
+it:{A:['Takeaway menus','📜'],B:['Bag of bags','🛍️','Contains more bags.'],C:['Old phone box','📱'],D:['Warranty cards','🧾','For things you threw away in 2019.'],E:['Scissors','✂️',"You'll forget where these went."],F:['Tangled chargers','🔌','None of them fit anything.'],G:['Candles','🕯️','For power cuts and birthdays.'],H:['Spare chopsticks','🥢'],I:['Torch','🔦'],J:['Mystery keys','🔑','Nobody knows what they open.'],K:['Batteries','🔋']}},
+{id:'suitcase',name:'The suitcase',view:'top',line:"23 kg. Mom's achaar goes in the middle, padded.",
+grid:['AAAABBCC','AAAABBCC','DDEEEFFG','DDEEEFFG','HHIIJJKG','HHIIJJLM'],
+it:{A:['Folded clothes','👕'],B:["Mom's achaar",'🫙','Wrapped in three T-shirts. Do not tilt.'],C:['Shoes','👟'],D:['Toiletry kit','🧴'],E:['Sweater','🧥'],F:['Instant noodles','🍜','Emergency rations.'],G:['Folding umbrella','☂️'],H:['Mithai box','🍬','For relatives. Hands off.'],I:['A book','📖','Will not be read.'],J:['Charger pouch','🔌'],K:['Sunglasses','🕶️'],L:['Socks','🧦'],M:['Lip balm','💄']}},
+{id:'kitchen',name:'The kitchen shelf',view:'front',line:"The masala dabba stays within arm's reach.",
+grid:['AABBCC.','AABBCCD','-------','EEF.GHI','EEFJGHI','-------','KKKLL..','KKKMMNN'],
+it:{A:['Atta tin','🌾'],B:['Rice dabba','🍚'],C:['Dal jars','🫘'],D:['Chai patti','🍵'],E:['Pressure cooker','🍲','Three whistles.'],F:['Oil bottle','🛢️'],G:['Pickle jar','🥭'],H:['Honey jar','🍯'],I:['Salt jar','🧂'],J:['Matchbox','🔥'],K:['Steel plates','🍽️'],L:['Masala dabba','🌶️','The heart of the house.'],M:['Tumblers','🥛'],N:['Tea cups','☕']}}
+];
+const TOTAL=300,SK='humdum-fit-render-1';
+let S={done:{},st:{}};
+try{const v=JSON.parse(localStorage.getItem(SK)||'{}');S.done=v.done||{};S.st=v.st||{}}catch(e){}
+const save=()=>{try{localStorage.setItem(SK,JSON.stringify(S))}catch(e){}};
+const slug=t=>t.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const buzz=()=>{try{navigator.vibrate&&navigator.vibrate(8)}catch(e){}};
+
+function parse(L){
+  const rows=[],comp=[];let ci=0;
+  for(const r of L.grid){if(r[0]==='-'){ci++;continue}rows.push(r);comp.push(ci)}
+  const H=rows.length,W=rows[0].length,box={};
+  rows.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch==='.')return;const b=box[ch]||(box[ch]={r0:r,c0:c,r1:r,c1:c});b.r0=Math.min(b.r0,r);b.c0=Math.min(b.c0,c);b.r1=Math.max(b.r1,r);b.c1=Math.max(b.c1,c)}));
+  return{rows,comp,H,W,box};
+}
+const dims=p=>p.r?[p.h0,p.w0]:[p.w0,p.h0];
+const bdURL=(id,P)=>{const sh=[];for(let r=1;r<P.H;r++)if(P.comp[r]!==P.comp[r-1])sh.push(r);return 'data:image/svg+xml,'+encodeURIComponent(backdropSVG(id,P.W,P.H,sh))};
+
+/* home */
+function home(){
+  document.body.classList.remove('on');
+  $('#list').innerHTML=LV.map((L,i)=>[L,i]).sort((a,b)=>BACKDROPS.has(b[0].id+'.webp')-BACKDROPS.has(a[0].id+'.webp')).map(([L,i])=>{
+    const P=parse(L),ks=Object.keys(L.it);
+    return `<button class="sp" data-i="${i}"><img class="mini" src="${BACKDROPS.has(L.id+'.webp')?`backdrops/${L.id}.webp`:bdURL(L.id,P)}" alt="" style="aspect-ratio:${P.W+1.5}/${P.H+1.5}"><div><h3>${L.name}</h3><p>${ks.length} things · ${L.view==='front'?'front view':'top view'}${S.done[L.id]?' · <span class="ok">all tidied ✓</span>':S.st[L.id]?' · in progress':''}</p></div></button>`;
+  }).join('');
+}
+$('#list').addEventListener('click',e=>{const b=e.target.closest('.sp');if(b)start(+b.dataset.i)});
+
+/* game */
+let G=null,D=null,tick=null,last=0;
+const bd=$('#bd'),tray=$('#tray');
+function start(i,fresh){
+  const L=LV[i],P=parse(L);
+  let ps=Object.keys(P.box).map(k=>{const b=P.box[k],t=L.it[k];return{k,name:t[0],emo:t[1],quip:t[2]||'',turn:L.view==='top'||!!t[3],w0:b.c1-b.c0+1,h0:b.r1-b.r0+1,r:0,at:null}});
+  ps.forEach(p=>{if(p.turn&&p.w0!==p.h0&&Math.random()<.5)p.r=1});
+  ps.sort(()=>Math.random()-.5);
+  const sv=S.st[L.id];
+  if(sv&&!fresh&&!S.done[L.id]){for(const o of sv){const p=ps.find(q=>q.k===o.k);if(p){p.r=o.r;p.at=o.at}}ps.sort((a,b)=>sv.findIndex(o=>o.k===a.k)-sv.findIndex(o=>o.k===b.k))}
+  ps.forEach(p=>{p.src=`sprites/${L.id}_${slug(p.name)}_${p.w0}x${p.h0}.webp`});
+  G={i,L,...P,ps,grav:L.view==='front',bg:BACKDROPS.has(L.id+'.webp')?`backdrops/${L.id}.webp`:bdURL(L.id,P),t:TOTAL,run:true,untimed:false,done:false};
+  document.body.classList.add('on');
+  $('#nm').textContent=L.name;$('#cap').textContent=L.line;
+  bd.className='bd f-'+L.id+(G.bg?' img':'');bd.style.backgroundImage=G.bg?`url(${G.bg})`:'';
+  hideOv();layout();startT();
+}
+function persist(){S.st[G.L.id]=G.ps.map(p=>({k:p.k,r:p.r,at:p.at}));save()}
+function fits(p,w,h,r,c){
+  if(r<0||c<0||r+h>G.H||c+w>G.W)return false;
+  const cp=G.comp[r];
+  for(let y=r;y<r+h;y++)if(G.comp[y]!==cp)return false;
+  for(const q of G.ps){if(q===p||!q.at)continue;const[qw,qh]=dims(q);if(r<q.at[0]+qh&&q.at[0]<r+h&&c<q.at[1]+qw&&q.at[1]<c+w)return false}
+  return true;
+}
+function fall(p,w,h,r,c){if(G.grav)while(fits(p,w,h,r+1,c))r++;return r}
+function settle(){
+  if(!G.grav)return;
+  let moved=true;
+  while(moved){moved=false;
+    const on=G.ps.filter(p=>p.at).sort((a,b)=>(b.at[0]+dims(b)[1])-(a.at[0]+dims(a)[1]));
+    for(const p of on){const[w,h]=dims(p),r=fall(p,w,h,p.at[0],p.at[1]);if(r!==p.at[0]){p.at=[r,p.at[1]];moved=true}}
+  }
+}
+
+function pieceEl(p,s){
+  const el=document.createElement('div');el.className='pc';
+  const[w,h]=dims(p);
+  el.style.cssText=`width:${w*s}px;height:${h*s}px`;
+  const ow=p.w0*s,oh=p.h0*s,front=G&&G.grav;
+  /* the art keeps its own shape; turned things are rotated a quarter turn inside the footprint */
+  const art=SPRITES.has(p.src.slice(8))?`<img src="${p.src}" alt="" draggable="false">`:itemSVG(slug(p.name),p.w0,p.h0)||`<b style="font-size:${Math.min(p.w0,p.h0)*s*.78}px">${p.emo}</b>`;
+  const y=front&&!p.r?`bottom:0;transform:translateX(-50%)`:`top:50%;transform:translate(-50%,-50%)${p.r?' rotate(90deg)':''}`;
+  el.innerHTML=`<div class="art" style="width:${ow}px;height:${oh}px;${y}">${art}</div>`;
+  if(SPRITES.has(p.src.slice(8))===false&&front&&!p.r)el.firstChild.style.alignItems='end';
+  el.addEventListener('pointerdown',e=>down(e,p,el));
+  return el;
+}
+
+function layout(){
+  if(!G)return;
+  G.ts=innerWidth<390?15:18;
+  tray.style.minHeight='0';tray.innerHTML='';
+  G.ps.forEach(p=>tray.appendChild(pieceEl(p,G.ts)));
+  tray.style.minHeight=tray.offsetHeight+'px';
+  const st=$('#stage');
+  const f=G.bg?2*PAD:0,px=G.bg?12:32;
+  G.c=Math.max(20,Math.floor(Math.min((st.clientWidth-px)/(G.W+f),(st.clientHeight-px)/(G.H+f),60)));
+  draw();
+}
+function draw(){
+  const c=G.c;
+  bd.style.width=G.W*c+'px';bd.style.height=G.H*c+'px';bd.style.setProperty('--c',c+'px');
+  bd.style.borderWidth=G.bg?PAD*c+'px':'';
+  bd.innerHTML='';
+  if(!G.bg)for(let r=0;r<G.H-1;r++)if(G.comp[r]!==G.comp[r+1]){const d=document.createElement('div');d.className='shf';d.style.top=((r+1)*c-4)+'px';bd.appendChild(d)}
+  G.pv=document.createElement('div');bd.appendChild(G.pv);
+  G.ps.forEach((p,i)=>{if(!p.at)return;const el=pieceEl(p,c);el.style.left=p.at[1]*c+'px';el.style.top=p.at[0]*c+'px';el.style.setProperty('--d',(i*45)+'ms');p.el=el;bd.appendChild(el)});
+  tray.innerHTML='';
+  const rest=G.ps.filter(p=>!p.at);
+  rest.forEach(p=>{const el=pieceEl(p,G.ts);p.el=el;tray.appendChild(el)});
+  if(!rest.length)tray.innerHTML='<span class="empty">Everything has a home.</span>';
+  $('#left').textContent=rest.length?`${rest.length} of ${G.ps.length} left to fit`:'All fitted';
+}
+/* the footprint only shows once the thing is over a spot where it fits */
+function ghost(t){
+  if(!G.pv)return;
+  if(!t){G.pv.innerHTML='';return}
+  const[w,h]=dims(D.p);
+  G.pv.innerHTML=`<span class="gh" style="top:${t[0]*G.c+2}px;left:${t[1]*G.c+2}px;width:${w*G.c-4}px;height:${h*G.c-4}px"></span>`;
+}
+
+function down(e,p,el){
+  if($('#ov').classList.contains('show'))return;
+  e.preventDefault();
+  const r=el.getBoundingClientRect();
+  D={p,el,x0:e.clientX,y0:e.clientY,fx:(e.clientX-r.left)/r.width,fy:(e.clientY-r.top)/r.height,mv:false,lift:e.pointerType==='touch'?44:0,tgt:null,onB:false};
+}
+addEventListener('pointermove',e=>{
+  if(!D)return;
+  if(!D.mv){
+    if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<7)return;
+    D.mv=true;D.f=pieceEl(D.p,G.c);D.f.classList.add('fl');document.body.appendChild(D.f);D.el.classList.add('src');say(D.p);
+  }
+  const[w,h]=dims(D.p),x=e.clientX-D.fx*w*G.c,y=e.clientY-D.fy*h*G.c-D.lift;
+  D.f.style.transform=`translate(${x}px,${y}px)`;
+  const b=bd.getBoundingClientRect(),ox=b.left+bd.clientLeft,oy=b.top+bd.clientTop;
+  const c=Math.round((x-ox)/G.c),r=Math.round((y-oy)/G.c);
+  D.tgt=fits(D.p,w,h,r,c)?[fall(D.p,w,h,r,c),c]:null;
+  const py=e.clientY-D.lift;D.onB=e.clientX>b.left&&e.clientX<b.right&&py>b.top&&py<b.bottom;
+  ghost(D.tgt);
+});
+function end(){if(!D)return;if(D.f)D.f.remove();D=null}
+addEventListener('pointercancel',()=>{end();if(G)draw()});
+addEventListener('pointerup',()=>{
+  if(!D)return;const d=D;
+  if(!d.mv){end();turn(d.p);return}
+  if(d.tgt){d.p.at=d.tgt;buzz()}else if(!d.onB){d.p.at=null}
+  end();settle();draw();persist();check();
+});
+function wiggle(p){if(!p.el)return;p.el.classList.remove('no');void p.el.offsetWidth;p.el.classList.add('no')}
+function turn(p){
+  if(!p.turn||p.w0===p.h0){wiggle(p);if(!p.turn)tell(`${p.name} stays upright.`);return}
+  if(!p.at){p.r^=1;draw();persist();return}
+  const nr=p.r^1,[w,h]=nr?[p.h0,p.w0]:[p.w0,p.h0];
+  const offs=[[0,0],[0,-1],[-1,0],[0,1],[1,0],[-1,-1],[1,1],[-1,1],[1,-1],[0,-2],[-2,0],[0,2],[2,0],[-3,0],[0,-3]];
+  for(const[a,b]of offs){const r=p.at[0]+a,c=p.at[1]+b;if(fits(p,w,h,r,c)){p.r=nr;p.at=[fall(p,w,h,r,c),c];settle();draw();persist();buzz();return}}
+  wiggle(p);
+}
+let tt;
+function tell(m){const t=$('#tt');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),1800)}
+function say(p){tell(p.quip?`${p.name} · ${p.quip}`:p.name)}
+function check(){
+  if(G.done||G.ps.some(p=>!p.at))return;
+  G.done=true;G.run=false;S.done[G.L.id]=true;delete S.st[G.L.id];save();
+  bd.classList.add('yay');renderT();
+  setTimeout(()=>ov('done'),1100);
+}
+
+/* timer */
+function startT(){clearInterval(tick);last=performance.now();renderT();tick=setInterval(()=>{
+  const n=performance.now(),dt=(n-last)/1000;last=n;
+  if(!G||!G.run||G.untimed||G.done)return;
+  G.t=Math.max(0,G.t-dt);renderT();
+  if(G.t===0){G.run=false;ov('time')}
+},250)}
+function renderT(){
+  const C=94.25,ring=$('#ring');
+  if(G.untimed||G.done){$('#tx').textContent=G.done?'done':'no rush';ring.style.strokeDashoffset=0;ring.style.opacity=.35;return}
+  ring.style.opacity=1;
+  const s=Math.ceil(G.t);$('#tx').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+  ring.style.strokeDashoffset=C*(1-G.t/TOTAL);
+}
+function resume(){hideOv();if(G&&(G.untimed||(!G.done&&G.t>0))){G.run=true;last=performance.now()}}
+
+/* overlays */
+function ov(kind){
+  if(!G)return;G.run=false;
+  const n=G.ps.filter(p=>p.at).length,N=G.ps.length,nx=(G.i+1)%LV.length;
+  const V={
+    done:['🏡','Ella adjust aaytu',`Everything in ${G.L.name.toLowerCase()} has a home.`,[['pri','next',`Next: ${LV[nx].name.toLowerCase()}`],['','again','Tidy it again'],['','home','All spaces']]],
+    time:['☕',"Chai's ready",`${n} of ${N} things found a home. The rest can live on the dining table, like always.`,[['pri','keep','Keep tidying, no timer'],['','again','Start over'],['','home','All spaces']]],
+    pause:['⏸️','Paused','Take your time. The fridge door is not actually open.',[['pri','resume','Resume'],['','again','Start over'],['','home','All spaces']]]
+  }[kind];
+  $('#ovc').innerHTML=`<div class="big">${V[0]}</div><h3>${V[1]}</h3><p>${V[2]}</p><div class="bt">${V[3].map(b=>`<button class="${b[0]}" data-a="${b[1]}">${b[2]}</button>`).join('')}</div>`;
+  $('#ov').classList.add('show');
+}
+function hideOv(){$('#ov').classList.remove('show')}
+$('#ov').addEventListener('click',e=>{
+  const a=e.target.closest('button')?.dataset.a;if(!a)return;
+  if(a==='resume')resume();
+  if(a==='keep'){G.untimed=true;resume();renderT()}
+  if(a==='again')start(G.i,true);
+  if(a==='next')start((G.i+1)%LV.length,true);
+  if(a==='home'){hideOv();clearInterval(tick);G=null;home()}
+});
+$('#tm').addEventListener('click',()=>{if(G&&!G.done)ov('pause')});
+$('#back').addEventListener('click',()=>{clearInterval(tick);G=null;home()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&G&&G.run&&!G.untimed)ov('pause')});
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(layout,150)});
+home();
+}
+</script>
+</body></html>

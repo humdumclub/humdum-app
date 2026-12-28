@@ -6,6 +6,7 @@ import { adminEmails } from "./lib/util";
 import { admin } from "./routes/admin";
 import { requireUser } from "./routes/guards";
 import { invites } from "./routes/invites";
+import { readSettings, settings } from "./routes/settings";
 
 export { CoupleRoom } from "./room";
 
@@ -47,9 +48,12 @@ app.get("/api/me", async (c) => {
   const couple = await activeCouple(c.env, user.id);
   const members = couple ? await coupleMembers(c.env, couple.coupleId) : [];
   const partner = members.find((m) => m.id !== user.id) ?? null;
+  const own = await readSettings(c.env, user.id);
   return c.json({
     signedIn: true,
     user,
+    adult: own.adult,
+    settings: own.settings,
     isAdmin: adminEmails(c.env.ADMIN_EMAILS).has(user.email.toLowerCase()),
     couple: couple ? { id: couple.coupleId, paired: members.length === 2 } : null,
     partner: partner ? { id: partner.id, name: partner.name, image: partner.image } : null,
@@ -57,6 +61,7 @@ app.get("/api/me", async (c) => {
 });
 
 app.route("/api", invites);
+app.route("/api", settings);
 app.route("/api/admin", admin);
 
 // ----- Couple room: live socket and history -----
@@ -68,11 +73,20 @@ app.get("/api/room/ws", requireUser, async (c) => {
   const user = c.get("user")!;
   const couple = await activeCouple(c.env, user.id);
   if (!couple) return c.json({ error: "no_couple" }, 403);
+  if (!(await readSettings(c.env, user.id)).adult) return c.json({ error: "adult_required" }, 403);
   const stub = c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId));
   const headers = new Headers(c.req.raw.headers);
   headers.set("x-user-id", user.id);
   headers.set("x-couple-id", couple.coupleId);
   return stub.fetch(new Request(c.req.raw.url, { headers }));
+});
+
+/** Everything the chat needs when the app opens: latest messages, read position, this week's counts. */
+app.get("/api/room/open", requireUser, async (c) => {
+  const user = c.get("user")!;
+  const couple = await activeCouple(c.env, user.id);
+  if (!couple) return c.json({ error: "no_couple" }, 403);
+  return c.json(await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).open(user.id));
 });
 
 app.get("/api/room/messages", requireUser, async (c) => {

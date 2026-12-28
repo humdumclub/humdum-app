@@ -66,6 +66,9 @@ invites.post("/profile/name", requireUser, async (c) => {
   await c.env.DB.prepare('update "user" set name = ?, "updatedAt" = ? where id = ?')
     .bind(body.data.name, new Date().toISOString(), c.get("user")!.id)
     .run();
+  // If the partner has the app open, their screen updates right away.
+  const couple = await activeCouple(c.env, c.get("user")!.id);
+  if (couple) await c.env.ROOM.get(c.env.ROOM.idFromName(couple.coupleId)).renamed(c.get("user")!.id, body.data.name);
   return c.json({ ok: true, name: body.data.name });
 });
 

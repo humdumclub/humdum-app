@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-mode="dawn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Humdum</title>
+<meta name="theme-color" content="#F7F8FC">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Humdum">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/sniglet.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app/shell.css">
+<link rel="stylesheet" href="/app/activities.css">
+<link rel="stylesheet" href="/app/live.css">
+</head>
+<body>
+<!-- gradient paint for icon strokes, used by the CSS as url(#hdact) -->
+<div aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><svg width="0" height="0"><defs><linearGradient id="hdact" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#F04E98"/></linearGradient><linearGradient id="hddeep" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21"><stop offset="0" stop-color="#7C3AED"/><stop offset="1" stop-color="#BE185D"/></linearGradient><linearGradient id="hdactd" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21"><stop offset="0" stop-color="#B79BFF"/><stop offset="1" stop-color="#FF8EC4"/></linearGradient></defs></svg></div>
+<div class="wrap"><main id="view"></main></div>
+<nav class="nav" id="nav" aria-label="Sections"></nav>
+<button class="navpeek" id="navpeek" data-act="navpeek" aria-label="Show navigation"></button>
+<div id="sheetroot"></div>
+<div id="gameroot"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app/packs.js"></script>
+<script src="/app/room.js"></script>
+<script src="/app/app.js"></script>
+<script src="/nightschool/nights.js"></script>
+<script src="/nightschool/night.js"></script>
+<script src="/app/usapps.js"></script>
+<script src="/app/music.js"></script>
+</body>
+</html>

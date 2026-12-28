@@ -18,7 +18,17 @@ export type ChatMessage = {
   body: string;
   createdAt: number;
   deletedAt: number | null;
+  /** Reactions on this message: user id to sticker key. */
+  re?: Record<string, string>;
 };
+
+type MessageRow = Omit<ChatMessage, "re">;
+
+const STICKER = /^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,32})?$/i;
+/** Content-free usage counts the app may report. Never says who, only how often per couple. */
+const TRACK = new Set(["open_adjust", "open_mood", "open_translator", "add_pack", "add_theme"]);
+const IST_MS = 5.5 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
 
 const MAX_TEXT = 4000;
 const ROLLUP_EVERY_MS = 60 * 60 * 1000; // flush daily counts to D1 hourly
@@ -55,6 +65,17 @@ export class CoupleRoom extends DurableObject<Env> {
         created_at integer not null
       );
       create index if not exists activity_created on activity (created_at);
+      -- One reaction per person per message. A removed reaction keeps its row with no
+      -- sticker, so a phone that was offline learns about the removal from its rev.
+      create table if not exists reaction (
+        message_id text not null,
+        user_id text not null,
+        sticker text,
+        rev integer not null,
+        primary key (message_id, user_id)
+      );
+      create index if not exists reaction_rev on reaction (rev);
+      create table if not exists seen (user_id text primary key, seq integer not null);
       create table if not exists daily (day text not null, metric text not null, n integer not null, primary key (day, metric));
     `);
   }
@@ -88,9 +109,10 @@ export class CoupleRoom extends DurableObject<Env> {
     }
   }
 
-  private online(): string[] {
+  private online(except?: WebSocket): string[] {
     const ids = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
       const a = ws.deserializeAttachment() as Attachment | null;
       if (a) ids.add(a.userId);
     }
@@ -120,6 +142,67 @@ export class CoupleRoom extends DurableObject<Env> {
     return row?.s ?? 0;
   }
 
+  private lastRev(): number {
+    return this.sql.exec<{ r: number | null }>("select max(rev) as r from reaction").one().r ?? 0;
+  }
+
+  private seenSeq(userId: string): number {
+    return this.sql.exec<{ seq: number }>("select seq from seen where user_id = ?", userId).toArray()[0]?.seq ?? 0;
+  }
+
+  private withReactions(rows: ChatMessage[]): ChatMessage[] {
+    if (!rows.length) return rows;
+    const seqs = rows.map((r) => r.seq);
+    const found = this.sql
+      .exec<{ id: string; who: string; k: string }>(
+        `select r.message_id as id, r.user_id as who, r.sticker as k
+           from reaction r join message m on m.id = r.message_id
+          where r.sticker is not null and m.seq between ? and ?`,
+        Math.min(...seqs),
+        Math.max(...seqs),
+      )
+      .toArray();
+    const by = new Map<string, Record<string, string>>();
+    for (const f of found) by.set(f.id, { ...by.get(f.id), [f.who]: f.k });
+    return rows.map((r) => (by.has(r.id) ? { ...r, re: by.get(r.id) } : r));
+  }
+
+  /** This week's shared counts for the nudge strip. */
+  private pulse(userId: string) {
+    const now = Date.now();
+    const n = (sql: string, ...args: (string | number)[]) => this.sql.exec<{ n: number }>(sql, ...args).one().n;
+    const stickers = n("select count(*) as n from message where kind = 'sticker' and created_at > ?", now - 7 * DAY);
+    const fav = this.sql
+      .exec<{ k: string }>(
+        `select body as k from message where kind = 'sticker' and sender <> ? and created_at > ?
+          group by body order by count(*) desc, max(seq) desc limit 1`,
+        userId,
+        now - 14 * DAY,
+      )
+      .toArray()[0];
+    // Days (IST) on which both people sent something, counted back from today without a gap.
+    const both = new Set(
+      this.sql
+        .exec<{ d: number }>(
+          `select cast((created_at + ?) / ? as integer) as d from message where created_at > ?
+            group by d having count(distinct sender) = 2`,
+          IST_MS,
+          DAY,
+          now - 60 * DAY,
+        )
+        .toArray()
+        .map((r) => r.d),
+    );
+    let day = Math.floor((now + IST_MS) / DAY);
+    if (!both.has(day)) day--; // today isn't over yet
+    let streak = 0;
+    while (both.has(day)) {
+      streak++;
+      day--;
+    }
+    return { stickers, partnerFav: fav?.k ?? null, streak };
+  }
+
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
     const me = (ws.deserializeAttachment() as Attachment | null)?.userId;
     if (!me || typeof data !== "string" || data.length > 16_000) return;
@@ -137,14 +220,15 @@ export class CoupleRoom extends DurableObject<Env> {
         const clientId = typeof msg.clientId === "string" ? msg.clientId.slice(0, 64) : "";
         if (!clientId || !body.trim()) return ws.send(JSON.stringify({ t: "error", code: "empty", clientId }));
         if (kind === "text" && body.length > MAX_TEXT) return ws.send(JSON.stringify({ t: "error", code: "too_long", clientId }));
-        if (kind === "sticker" && !/^[a-z0-9_-]{1,32}(:[a-z0-9_-]{1,32})?$/i.test(body)) {
+        if (kind === "sticker" && !STICKER.test(body)) {
           return ws.send(JSON.stringify({ t: "error", code: "bad_sticker", clientId }));
         }
         // Idempotent: a retry with the same clientId never creates a duplicate.
-        const existing = this.sql.exec<ChatMessage>(
+        const existing = this.sql.exec<MessageRow>(
           "select seq, id, client_id as clientId, sender, kind, body, created_at as createdAt, deleted_at as deletedAt from message where client_id = ?",
           clientId,
         ).toArray()[0];
+        if (existing && existing.sender !== me) return ws.send(JSON.stringify({ t: "error", code: "bad_id", clientId }));
         if (existing) return ws.send(JSON.stringify({ t: "msg", m: existing }));
 
         const m = {
@@ -175,12 +259,55 @@ export class CoupleRoom extends DurableObject<Env> {
         // Reconnect: send everything after the last seq the client saw.
         const after = Number.isFinite(msg.afterSeq) ? Number(msg.afterSeq) : 0;
         const rows = this.sql
-          .exec<ChatMessage>(
+          .exec<MessageRow>(
             "select seq, id, client_id as clientId, sender, kind, body, created_at as createdAt, deleted_at as deletedAt from message where seq > ? order by seq limit 200",
             after,
           )
           .toArray();
-        return ws.send(JSON.stringify({ t: "sync", messages: rows, more: rows.length === 200 }));
+        const afterRev = Number.isFinite(msg.afterRev) ? Number(msg.afterRev) : 0;
+        const reactions = this.sql
+          .exec<{ id: string; who: string; k: string | null }>(
+            "select message_id as id, user_id as who, sticker as k from reaction where rev > ? order by rev",
+            afterRev,
+          )
+          .toArray();
+        return ws.send(
+          JSON.stringify({ t: "sync", messages: this.withReactions(rows), more: rows.length === 200, reactions, rev: this.lastRev() }),
+        );
+      }
+      case "react": {
+        // k is a sticker key, or null to take the reaction back.
+        const id = typeof msg.id === "string" ? msg.id : "";
+        const k = msg.k === null ? null : typeof msg.k === "string" && STICKER.test(msg.k) ? msg.k : undefined;
+        if (k === undefined) return;
+        if (!this.sql.exec("select 1 from message where id = ? and deleted_at is null", id).toArray().length) return;
+        const rev = this.lastRev() + 1;
+        this.sql.exec(
+          `insert into reaction (message_id, user_id, sticker, rev) values (?, ?, ?, ?)
+           on conflict (message_id, user_id) do update set sticker = excluded.sticker, rev = excluded.rev`,
+          id,
+          me,
+          k,
+          rev,
+        );
+        if (k) {
+          this.bump("reaction");
+          await this.ensureAlarm();
+        }
+        return this.broadcast({ t: "react", id, who: me, k, rev });
+      }
+      case "seen": {
+        // How far this person has read. Only their own devices are told: there are no read receipts.
+        const seq = Math.min(Number.isFinite(msg.seq) ? Math.floor(msg.seq) : 0, this.lastSeq());
+        if (seq <= this.seenSeq(me)) return;
+        this.sql.exec("insert into seen (user_id, seq) values (?, ?) on conflict (user_id) do update set seq = excluded.seq", me, seq);
+        for (const other of this.ctx.getWebSockets(me)) if (other !== ws) other.send(JSON.stringify({ t: "seen", seq }));
+        return;
+      }
+      case "track": {
+        if (!TRACK.has(msg.type)) return;
+        this.bump(`app_${msg.type}`);
+        return this.ensureAlarm();
       }
       case "typing":
         return this.broadcast({ t: "typing", who: me }, ws);
@@ -195,20 +322,34 @@ export class CoupleRoom extends DurableObject<Env> {
     } catch {
       /* already closed */
     }
-    this.broadcast({ t: "presence", online: this.online().filter(Boolean) }, ws);
+    this.broadcast({ t: "presence", online: this.online(ws) }, ws);
   }
 
   async webSocketError(ws: WebSocket) {
-    this.broadcast({ t: "presence", online: this.online() }, ws);
+    this.broadcast({ t: "presence", online: this.online(ws) }, ws);
   }
 
   // ----- RPC from the Worker -----
+
+  /** Snapshot for opening the app. Newest message first. */
+  async open(userId: string) {
+    return {
+      messages: await this.history(null, 50),
+      rev: this.lastRev(),
+      seen: this.seenSeq(userId),
+      pulse: this.pulse(userId),
+    };
+  }
+
+  async renamed(who: string, name: string) {
+    this.broadcast({ t: "name", who, name });
+  }
 
   /** Older messages for scrolling up. Newest first. */
   async history(beforeSeq: number | null, limit = 50): Promise<ChatMessage[]> {
     const n = Math.min(Math.max(limit, 1), 100);
     const rows = this.sql
-      .exec<ChatMessage>(
+      .exec<MessageRow>(
         `select seq, id, client_id as clientId, sender, kind, body, created_at as createdAt, deleted_at as deletedAt
            from message where (? is null or seq < ?) order by seq desc limit ?`,
         beforeSeq,
@@ -216,7 +357,7 @@ export class CoupleRoom extends DurableObject<Env> {
         n,
       )
       .toArray();
-    return rows.map((r) => (r.deletedAt ? { ...r, body: "" } : r));
+    return this.withReactions(rows).map((r) => (r.deletedAt ? { ...r, body: "" } : r));
   }
 
   /** Record a couple activity (task done, garden watered...). Content-free. */
