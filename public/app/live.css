@@ -27,6 +27,12 @@ a.btn{text-decoration:none}
 .sbbar{max-width:calc(100% - 12px)}
 .sbbar.selm{grid-auto-columns:minmax(40px,50px)}
 .tundo{display:flex;align-items:center;gap:16px;pointer-events:auto}.tundo button{font-weight:700;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:6px 2px;margin:-6px 0}
-.rmgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px;max-height:56dvh;overflow:auto}
-.rmit{display:grid;gap:6px;align-content:end}.rmit .btn{width:100%;padding:6px 4px;font-size:13px}
+.rmgrid{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:14px 10px;max-height:56dvh;overflow:auto}
+.rmit{display:grid;gap:6px;align-content:start}.rmit .btn{width:100%;padding:6px 4px;font-size:13px}
 .rmpv{aspect-ratio:1;display:grid;place-items:center;min-width:0}.rmpv .sbit{position:relative;cursor:default;pointer-events:none}
+/* Removed: a small see-through box in the middle, only as wide as what's in it */
+.rmbox{align-items:center;padding:0 16px}
+.rmbox>.sheet{width:min(100%,calc(var(--n,3)*108px + (var(--n,3) - 1)*10px + 36px));min-width:min(100%,236px);padding:16px 18px 18px;gap:14px;border-radius:8px;background:var(--glass),color-mix(in srgb,var(--sheet) 34%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4)}
+:root[data-mode="dusk"] .rmbox>.sheet{background:var(--glass),rgb(22 26 66 / .5)}
+.rmbox .shtop{padding-bottom:10px}.rmbox .shtop h2{font-size:20px}
+.rmbox .rmpv{width:100%;max-width:120px;justify-self:center}

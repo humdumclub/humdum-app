@@ -377,12 +377,13 @@ function pull2(){pull();D.items=D.items.concat(UP);if(!root)return;stage.render(
 function removedSheet(){
   var L=CV.removed();
   var m=sheet("Removed",'<div class="rmgrid">'+L.map(function(i){return '<div class="rmit" data-rm="'+i.id+'"><div class="rmpv"></div><button class="btn sm" data-bk="'+i.id+'">Put back</button>'+(i.by===CV.me()?'<button class="btn sm ghost" data-er="'+i.id+'">Delete</button>':'')+'</div>'}).join("")+'</div>');
+  m.classList.add("rmbox");m.style.setProperty("--n",Math.min(3,L.length));
   L.forEach(function(i){var it={id:i.id,type:i.type,media:i.media,by:i.by===CV.me()?"me":"pt"};KEEP[i.type].forEach(function(k){it[k]=i.data[k]});it.ar=arOf(it);
     var n=buildItem(it),b=m.querySelector('[data-rm="'+i.id+'"] .rmpv');n.classList.add("sbit");n.style.aspectRatio=String(1/it.ar);n.style.width=Math.min(100,100/it.ar)+"%";b.appendChild(n)});
   m.addEventListener("click",function(e){var b=e.target.closest("[data-bk]"),x=e.target.closest("[data-er]"),id;
     if(b)restore(id=b.getAttribute("data-bk"));
     else if(x){if(x.dataset.sure){CV.erase(id=x.getAttribute("data-er"));drawBar()}else{x.dataset.sure=1;x.textContent="Delete for good?"}}
-    if(id){m.querySelector('[data-rm="'+id+'"]').remove();if(!m.querySelector(".rmit"))close()}});
+    if(id){m.querySelector('[data-rm="'+id+'"]').remove();var left=m.querySelectorAll(".rmit").length;m.style.setProperty("--n",Math.min(3,left));if(!left)close()}});
 }
 
 /* ---------- sheets ---------- */
