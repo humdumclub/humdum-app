@@ -32,8 +32,7 @@
     {
       "binding": "DB",
       "database_name": "humdum-testapp",
-      // Replace with the database ID shown in the Cloudflare dashboard (D1 > humdum-testapp).
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "b24dd263-d4c5-45d3-8f3c-a948ed9e83e0",
       "migrations_dir": "migrations"
     }
   ],

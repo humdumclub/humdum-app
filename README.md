@@ -17,7 +17,7 @@ Not in this slice yet: media uploads, moving the prototype screens onto real syn
 
 ## One-time Cloudflare setup (AJ)
 
-1. **D1 database:** Cloudflare dashboard → Storage & Databases → D1 → Create → name it `humdum-testapp`. Copy its **Database ID** into `wrangler.jsonc` (replace `REPLACE_WITH_D1_DATABASE_ID`), or send it to Claude. The ID isn't secret.
+1. **D1 database:** Cloudflare dashboard → Storage & Databases → D1 → Create → name it `humdum-testapp`. Copy its **Database ID** into `wrangler.jsonc` , or send it to Claude. The ID isn't secret.
 2. **R2 bucket:** R2 → Create bucket → `humdum-testapp-media`. R2 may ask for a payment method even on the free tier.
 3. **Deploy from GitHub:** Workers & Pages → Create → Import a repository → `humdum-dev/humdum-app`.
    - Build command: leave empty
