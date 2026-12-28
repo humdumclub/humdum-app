@@ -58,7 +58,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<"
 const fmt = (ms) => ms ? new Date(ms).toLocaleDateString("en-IN", { day:"numeric", month:"short" }) : "";
 async function api(path, body) {
   const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: r.status, ...(await r.json().catch(() => ({}))) };
+  return { ...(await r.json().catch(() => ({}))), status: r.status };
 }
 function status(i) {
   if (i.usedAt) return "Used";

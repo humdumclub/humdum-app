@@ -65,7 +65,8 @@ async function api(path, body) {
   });
   let json = {};
   try { json = await res.json(); } catch {}
-  return { status: res.status, ...json };
+  // `http` is the HTTP status; some replies carry their own `status` field.
+  return { ...json, http: res.status, okHttp: res.ok };
 }
 
 function say(el, text, kind = "err") { el.className = "msg " + kind; el.textContent = text; }
@@ -92,7 +93,7 @@ function wireSignIn(returnTo) {
     $("#magic").disabled = true;
     const r = await api("/api/auth/sign-in/magic-link", { email, callbackURL: returnTo, errorCallbackURL: errorURL });
     $("#magic").disabled = false;
-    if (r.status === 200) say($("#smsg"), "Check your inbox. If this email is invited, a link is on its way (it expires in 15 minutes).", "ok");
+    if (r.okHttp) say($("#smsg"), "Check your inbox. If this email is invited, a link is on its way (it expires in 15 minutes).", "ok");
     else say($("#smsg"), r.message || "Couldn't send the link. Try again.");
   };
 }
@@ -124,10 +125,11 @@ async function screenPair(token, me) {
     view.innerHTML = `<h1>This invite has expired</h1><p>Partner links work once and last 7 days. Ask your partner to send a fresh one.</p>`;
     return;
   }
-  const who = esc(info.inviterName);
+  const who = info.inviterName ? esc(info.inviterName) : "Your partner";
+  const whom = info.inviterName ? esc(info.inviterName) : "your partner";
   if (me.signedIn) {
-    view.innerHTML = `<h1>${who} is waiting for you</h1><p>Join ${who}'s space to share your canvas, chat and garden.</p>
-      <button id="accept">Join ${who}</button><div class="msg" id="amsg"></div>`;
+    view.innerHTML = `<h1>${who} is waiting for you</h1><p>Join ${whom} to share your canvas, chat and garden.</p>
+      <button id="accept">Join ${whom}</button><div class="msg" id="amsg"></div>`;
     $("#accept").onclick = async () => {
       const r = await api("/api/pair/accept", { token });
       if (r.ok) { history.replaceState(null, "", "/"); route(); } else say($("#amsg"), r.message || "Couldn't join.");
@@ -143,7 +145,7 @@ async function screenPair(token, me) {
     const email = $("#pemail").value.trim();
     const r = await api("/api/pair/claim", { token, email });
     if (!r.ok) return say($("#pmsg"), r.message || "Couldn't use this invite.");
-    view.innerHTML = `<h1>Almost there</h1><p>Sign in with <b>${esc(email)}</b> to join ${who}.</p>${signInBlock(`/pair/${token}`, email)}`;
+    view.innerHTML = `<h1>Almost there</h1><p>Sign in with <b>${esc(email)}</b> to join ${whom}.</p>${signInBlock(`/pair/${token}`, email)}`;
     wireSignIn(`/pair/${token}`);
   };
 }
@@ -156,8 +158,28 @@ function screenSignedOut() {
   wireSignIn("/");
 }
 
+function firstName(me) { return (me.user.name || "").trim().split(/\s+/)[0]; }
+
+function screenName(me, then) {
+  view.innerHTML = `<h1>What should we call you?</h1>
+    <p>Your partner sees this name on invites and in the app.</p>
+    <label for="nm">Your name</label>
+    <input id="nm" maxlength="40" autocomplete="given-name" value="${esc(me.user.name || "")}" placeholder="First name">
+    <button id="save">Continue</button><div class="msg" id="msg"></div>`;
+  $("#nm").focus();
+  const save = async () => {
+    const name = $("#nm").value.trim();
+    if (!name) return say($("#msg"), "Add a name first.");
+    const r = await api("/api/profile/name", { name });
+    if (!r.ok) return say($("#msg"), r.message || "Couldn't save. Try again.");
+    then();
+  };
+  $("#save").onclick = save;
+  $("#nm").onkeydown = (e) => { if (e.key === "Enter") save(); };
+}
+
 async function screenStart(me) {
-  view.innerHTML = `<h1>Hi ${esc(me.user.name?.split(" ")[0] || "there")}</h1>
+  view.innerHTML = `<h1>Hi ${esc(firstName(me) || "there")}</h1>
     <p>Start your shared space, then invite your partner.</p><button id="start">Start our space</button>
     <button class="ghost" id="out">Sign out</button><div class="msg" id="msg"></div>`;
   $("#start").onclick = async () => { const r = await api("/api/couple", {}); r.ok ? route() : say($("#msg"), r.message || "Try again."); };
@@ -251,8 +273,12 @@ async function route() {
   if (me.isAdmin) $("#adminLink").classList.remove("hidden");
   const [, first, arg] = location.pathname.split("/");
   if (first === "join" && !me.signedIn) return screenJoin(decodeURIComponent(arg || ""));
-  if (first === "pair" && arg) return screenPair(arg, me);
+  if (first === "pair" && arg) {
+    if (me.signedIn && !firstName(me)) return screenName(me, route);
+    return screenPair(arg, me);
+  }
   if (!me.signedIn) return screenSignedOut();
+  if (!firstName(me)) return screenName(me, route);
   if (first === "join") history.replaceState(null, "", "/");
   if (!me.couple) return screenStart(me);
   if (!me.couple.paired) return screenInvitePartner(me);

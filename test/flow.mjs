@@ -102,12 +102,16 @@ check("invited A can sign in", Boolean(a.cookie), a);
 r = await api("/api/couple", { method: "POST", cookie: a.cookie });
 check("A starts a couple", r.json?.ok === true, r.json);
 r = await api("/api/couple/invite", { method: "POST", cookie: a.cookie, body: {} });
+check("an email sign-up must add a name before inviting", r.json?.error === "name_required", r.json);
+r = await api("/api/profile/name", { method: "POST", cookie: a.cookie, body: { name: "Ankit Jha" } });
+check("A sets a name", r.json?.ok === true, r.json);
+r = await api("/api/couple/invite", { method: "POST", cookie: a.cookie, body: {} });
 check("A makes a partner invite link", r.json?.url?.includes("/pair/"), r.json);
 const token = r.json.url.split("/pair/")[1];
 
 // B opens the link, names their email, signs in, accepts.
 r = await api(`/api/pair/${token}`);
-check("the link shows A's first name", r.json?.valid === true && typeof r.json.inviterName === "string", r.json);
+check("the link shows A's first name", r.json?.valid === true && r.json.inviterName === "Ankit", r.json);
 r = await api("/api/pair/claim", { method: "POST", body: { token, email: B } });
 check("B claims the partner invite", r.json?.status === "claimed", r.json);
 const b = await signIn(B);

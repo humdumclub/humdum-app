@@ -55,6 +55,20 @@ invites.post("/beta/claim", async (c) => {
   return c.json({ ok: true, status: "claimed" });
 });
 
+// ---------- Profile ----------
+
+/** Set the name your partner sees. Email sign-ups start without one. */
+invites.post("/profile/name", requireUser, async (c) => {
+  const body = z
+    .object({ name: z.string().trim().min(1).max(40).refine((n) => !/[<>]/.test(n), "No < or > please") })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "invalid_input", message: "Use 1 to 40 characters." }, 400);
+  await c.env.DB.prepare('update "user" set name = ?, "updatedAt" = ? where id = ?')
+    .bind(body.data.name, new Date().toISOString(), c.get("user")!.id)
+    .run();
+  return c.json({ ok: true, name: body.data.name });
+});
+
 // ---------- Couple ----------
 
 /** Start a couple space (the first partner). Idempotent. */
@@ -88,6 +102,7 @@ invites.post("/couple/invite", requireUser, async (c) => {
   const body = z.object({ partnerEmail: emailSchema.optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: "invalid_input", message: "Enter a valid email or leave it empty." }, 400);
 
+  if (!user.name.trim()) return c.json({ error: "name_required", message: "Add your name first so your partner knows who invited them." }, 400);
   const couple = await activeCouple(c.env, user.id);
   if (!couple) return c.json({ error: "no_couple", message: "Start your space first." }, 400);
   const members = await coupleMembers(c.env, couple.coupleId);
@@ -124,7 +139,8 @@ async function liveInvite(env: Env, token: string) {
 invites.get("/pair/:token", async (c) => {
   const invite = await liveInvite(c.env, c.req.param("token"));
   if (!invite) return c.json({ valid: false });
-  return c.json({ valid: true, inviterName: (invite.inviterName || "Your partner").split(" ")[0] });
+  const first = (invite.inviterName || "").trim().split(/\s+/)[0] || null;
+  return c.json({ valid: true, inviterName: first });
 });
 
 /** A partner without an account names the email they will sign in with. */
